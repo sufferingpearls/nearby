@@ -73,7 +73,8 @@
       const [k, flip] = shape(s), name = s.dest || s.road || { straight: '직진', turn: flip ? '좌회전' : '우회전', slight: flip ? '왼쪽 길' : '오른쪽 길', sharp: flip ? '크게 좌회전' : '크게 우회전', uturn: '유턴' }[k];
       out.push({ at: s.at, arrow: `arrow-${k}-${flip}`, name: (s.exit ? s.exit + ' 출구 ' : '') + name, end: false, rank: s.dest ? 1 : /ramp|fork/.test(s.type) ? 2 : s.road ? 3 : 4, step: i });
     });
-    return [{ at: 0, name: from || '출발', end: true, rank: 0 }, { at: route.total, name: to || '도착', end: true, rank: 0 }, ...out];
+    const short = n => n && n.length > 12 ? n.slice(0, 11) + '…' : n; // 긴 이름표는 지도 밖으로 잘린다
+    return [{ at: 0, name: short(from) || '출발', end: true, rank: 0 }, { at: route.total, name: short(to) || '도착', end: true, rank: 0 }, ...out];
   }
   function draw(map, T, C, nav, items, along = 0) {
     if (!nav?.route) return ['r-alt', 'r-line', 'r-done', 'r-caution', 'r-signs', 'r-warn'].forEach(id => set(map, id, []));

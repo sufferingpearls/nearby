@@ -740,11 +740,11 @@
   }
   $('stop').onclick = pause;
   // 뒤로: 지금 열린 것 하나만 닫는다. 화면의 ‹ 단추와 휴대폰의 뒤로 가기가 같은 일을 한다.
-  const place = () => document.body.classList.contains('whole') ? 'whole' : !$('shareBox').hidden ? 'share' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
+  const place = () => !$('shareBox').hidden ? 'share' : document.body.classList.contains('whole') ? 'whole' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
   function goBack() {
     const at = place();
     if (at === 'whole') { document.body.classList.remove('whole'); if (nav?.route) Trip.fit(nav.route); }
-    else if (at === 'share') $('shareBox').hidden = true;
+    else if (at === 'share') closeShare();
     else if (at === 'card') $('cardClose').click();
     else if (at === 'sheet') sheet(false);
     else if (at === 'live') pause();
@@ -766,35 +766,64 @@
   for (const id of ['card', 'shareBox']) watcher.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   const here = () => sel.place || { lat: sel.lat, lon: sel.lon, name: $('place').textContent };
   // 경로 공유: 내 현재 위치는 넣지 않는다. 집·회사가 들어가면 한 번 더 눌러야 보낸다.
-  // 공유 창이 안 열리는 브라우저도 있어서, 링크와 복사 단추가 있는 판을 늘 함께 띄운다.
-  let parcel = null;
+  // 공유 판: 그림(계획 화면에서만)과 링크. 공유 창은 누른 직후에만 열리므로 그림은 판을 열 때 미리 만든다.
+  let parcel = null, picture = null, making = 0;
   function share() {
     if (!nav?.route) return tell('먼저 목적지를 정해 주세요.');
     const { to, from, mode, route, live, along } = nav, own = BASE.filter(n => mine.places[n] && [to, from].some(p => p && Core.distance(p, mine.places[n]) < 60));
     const left = route.total - (live ? along : 0), sec = route.duration * left / route.total, n = Trip.items().filter(i => i.level > 1 && i.along >= (live ? along : 0)).length;
     const text = [live ? `${to.name}에 ${new Date(Date.now() + sec * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 도착 예정입니다.` : `${from ? from.name + '에서 ' : ''}${to.name}까지 ${mode === 'car' ? '차로' : '걸어서'} ${TripCore.len(route.total)}, 약 ${mins(route.duration)}`, n ? `주의할 곳 ${n}곳` : ''].filter(Boolean).join('\n');
     parcel = { title: `${to.name} 가는 길`, text, url: location.origin + location.pathname + Core.packTrip({ to, from, mode }) };
-    $('shareNote').textContent = own.length ? `${own.join(', ')} 위치가 링크에 들어갑니다.` : '받은 사람이 누르면 이 목적지의 경로가 열립니다.';
-    $('shareLink').value = parcel.url;
+    $('shareNote').textContent = [own.length && `${own.join(', ')} 위치가 들어갑니다.`, !live && !from ? '그림에는 출발한 곳(지금 내 위치)도 보입니다. 링크에는 들어가지 않습니다.' : !own.length && '링크를 누르면 이 목적지의 경로가 열립니다.'].filter(Boolean).join(' ');
+    $('shareLink').value = parcel.url; $('shareLink').hidden = true;
     $('shareSend').hidden = !navigator.share;
     $('shareBox').hidden = false;
-    if (!own.length) send();
+    $('cardShot').hidden = $('sharePic').hidden = live || !map;
+    if (!live && map) draft(n);
+  }
+  async function draft(n) {
+    const turn = ++making, { route, to, from, mode } = nav;
+    picture = null; $('sharePic').disabled = true; $('shareImg').hidden = true; $('shotState').hidden = false; $('shotState').textContent = '그림을 만드는 중…';
+    try {
+      sheet(false); document.body.classList.add('whole');
+      const still = new Promise(r => { map.once('idle', r); setTimeout(r, 8000); });
+      Trip.showWhole(); await still;
+      if (turn !== making || $('shareBox').hidden) return;
+      const blob = await Picture.make(map, { dark: night(), title: to.name, from: from?.name || '현재 위치', facts: [`${mode === 'car' ? '차로' : '걸어서'} ${TripCore.len(route.total)}`, `약 ${mins(route.duration)}`, n ? `주의할 곳 ${n}곳` : ''].filter(Boolean), foot: `${new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} 기준${mode === 'car' ? ' · 교통 체증은 반영되지 않음' : ''}` });
+      if (turn !== making || $('shareBox').hidden) return;
+      picture = new File([blob], '가는 길.jpg', { type: 'image/jpeg' });
+      if ($('shareImg').src) URL.revokeObjectURL($('shareImg').src);
+      $('shareImg').src = URL.createObjectURL(picture); $('shareImg').hidden = false; $('shotState').hidden = true;
+      const can = !!navigator.canShare?.({ files: [picture] });
+      $('sharePic').disabled = false; $('sharePic').textContent = can ? '그림 보내기' : '그림 저장';
+    } catch (e) { console.warn(e); if (turn === making) $('shotState').textContent = '그림을 만들지 못했습니다. 링크로 보내 주세요.'; }
+  }
+  async function sendPicture() {
+    if (!picture) return;
+    if (navigator.canShare?.({ files: [picture] })) try { await navigator.share({ files: [picture] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    el('a', { href: $('shareImg').src, download: picture.name }).click();
+    $('shareNote').textContent = '그림을 저장했습니다. 저장이 안 되면 그림을 길게 눌러 저장하거나 복사하세요.';
+  }
+  function closeShare() {
+    $('shareBox').hidden = true; making++; picture = null;
+    if (document.body.classList.contains('whole')) { document.body.classList.remove('whole'); if (nav?.route && !nav.live) Trip.fit(nav.route); }
   }
   async function send() {
     if (!navigator.share || !parcel) return;
-    try { await navigator.share(parcel); $('shareBox').hidden = true; }
+    try { await navigator.share(parcel); closeShare(); }
     catch (e) { if (e.name !== 'AbortError') { $('shareNote').textContent = '이 브라우저에서는 공유 창이 열리지 않습니다. 링크를 복사해 대화창에 붙여 넣으세요.'; $('shareSend').hidden = true; } }
   }
   async function copyLink() {
     const box = $('shareLink'), all = parcel.text + '\n' + parcel.url;
     let ok = await navigator.clipboard?.writeText(all).then(() => true, () => false);
-    if (!ok) { box.focus(); box.setSelectionRange(0, box.value.length); try { ok = document.execCommand('copy'); } catch {} }
+    if (!ok) { box.hidden = false; box.focus(); box.setSelectionRange(0, box.value.length); try { ok = document.execCommand('copy'); } catch {} }
     $('shareNote').textContent = ok ? '복사했습니다. 카카오톡 대화창에 붙여 넣으세요.' : '위 링크를 길게 눌러 복사하세요.';
   }
   $('share').onclick = share;
   $('shareSend').onclick = send;
   $('shareCopy').onclick = copyLink;
-  $('shareClose').onclick = () => { $('shareBox').hidden = true; };
+  $('sharePic').onclick = sendPicture;
+  $('shareClose').onclick = closeShare;
   function receive() {
     if (!/[#&]to=/.test(location.hash)) return;
     const t = Core.openTrip(location.hash);
