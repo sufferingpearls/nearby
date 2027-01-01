@@ -220,3 +220,5 @@ body[data-nav=live] .me{width:44px;height:44px;border:0;border-radius:0;box-shad
 #prep{margin:0 0 10px}#prep span{display:block;height:6px;border-radius:3px;background:#00382b;overflow:hidden}#prepBar{display:block;height:100%;width:0;background:#ffc61a;transition:width .3s}#prep p{margin:6px 0 0;font-size:15px}
 .shot video{width:100%;max-height:240px;background:#000;border-radius:4px}
 body[data-nav=live]:not([data-sheet=open]) #guide{padding:12px 16px}body[data-nav=live] #guideLeft{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#speed{grid-area:1/1;z-index:1;align-self:start;justify-self:start;margin:max(10px,env(safe-area-inset-top)) 10px;min-width:92px;padding:8px 12px 7px;background:#303538;color:#fff;border-radius:6px;box-shadow:0 1px 5px #0006;text-align:center;pointer-events:none}
+#speed[hidden]{display:none}#speed b{display:block;font:400 46px/1 var(--sign-font);font-variant-numeric:tabular-nums}#speed small{font-size:14px;color:#d3d8d5}

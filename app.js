@@ -237,12 +237,25 @@
     recs.forEach(({ p }, i) => pins.push(pin(p, button(p, 'num', i + 1))));
   }
 
+  // 지금 속도. 위치가 8초 넘게 안 오면(터널 등) 옛 값을 보여 주지 않는다.
+  let quiet = 0;
+  function drawSpeed() {
+    clearTimeout(quiet);
+    const on = nav?.live && nav.mode === 'car', fresh = me?.known && Date.now() - me.t < 8000;
+    $('speed').hidden = !on;
+    if (!on) return;
+    $('kmh').textContent = fresh ? Math.round(me.speed * 3.6) : '–';
+    if (fresh) quiet = setTimeout(drawSpeed, 8100);
+  }
   function onPosition(pos) {
     const first = !me;
     waiting.splice(0).forEach(f => setTimeout(f));
     const last = me, t = Date.now();
     me = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy, t };
-    me.speed = pos.coords.speed ?? (last && t > last.t ? Math.min(40, Core.distance(last, me) / ((t - last.t) / 1000)) : 0);
+    const v = Core.speedOf(pos.coords.speed, last, me);
+    me.known = v !== null;
+    me.speed = v ?? (last && t - last.t < 10000 ? last.speed : 0);
+    drawSpeed();
     if (map) { if (meDot) meDot.setLngLat([me.lon, me.lat]); else meDot = pin(me, el('div', { className: 'me' })).setRotationAlignment('map').setPitchAlignment('map'); }
     if (nav) { drawAreas(); return navMove(); }
     if (first) {
@@ -314,6 +327,7 @@
   // plan: 출발 전 살펴보기, live: 안내 중. 단계에 맞는 단추만 보인다.
   function stage(name) {
     document.body.dataset.nav = name;
+    drawSpeed();
     $('go').hidden = name !== 'plan';
     $('follow').hidden = name !== 'live' || !map;
     $('stop').textContent = name === 'plan' ? '경로 바꾸기' : '안내 끝';
@@ -559,6 +573,7 @@
       select({ lat: p.lat, lon: p.lon, place: p });
       tell(`${p.name}, ${Core.away(from, p)}에 있습니다. 가려면 안내 시작이라고 말하세요.`);
     };
+    if (c.type === 'ask' && c.about === 'speed') return tell(me?.known && Date.now() - me.t < 8000 ? `지금 시속 ${Math.round(me.speed * 3.6)}킬로미터입니다.` : '지금은 위치 신호가 약해 속도를 알 수 없습니다.');
     if (c.type === 'ask') return tell(nav?.route ? Trip.answer(c.about, nav.along) : '먼저 갈 곳을 말해 주세요. 경로를 준비한 뒤에 답할 수 있습니다.');
     if (c.type === 'stop') { const was = nav; stopNav(); return tell(was ? '안내를 마쳤습니다.' : '진행 중인 안내가 없습니다.'); }
     if (c.type === 'trip') return plan(c.from, c.to, c.walk ? 'walk' : 'car').then(ok => { if (ok && c.brief) Trip.brief(); });
@@ -613,7 +628,7 @@
     if (me) select({ ...me, mine: true });
     else say('위치를 찾는 중…');
     if (watching !== null) { if (me) return; navigator.geolocation.clearWatch(watching); }
-    watching = navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+    watching = navigator.geolocation.watchPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
   }
 
   try {

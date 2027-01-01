@@ -236,8 +236,17 @@
   // ── 말로 하는 명령 ──
   const ORDER = [/1번|일번|첫/, /2번|이번 거|두\s?번째/, /3번|삼번|세\s?번째/, /4번|사번|네\s?번째/, /5번|오번|다섯/, /6번|육번|여섯/];
   const CAR = /카플레이(로|에서|에)?|자동차로?|운전해서|운전|차로(?=\s|$)/;
+  // 휴대폰이 알려 준 속도(m/s). 없으면 두 위치로 셈하되, GPS가 튄 정도의 움직임이면 0, 믿기 어려우면 null.
+  function speedOf(given, last, now) {
+    if (Number.isFinite(given) && given >= 0) return given < .6 ? 0 : given;
+    const s = last ? (now.t - last.t) / 1000 : 0;
+    if (!(s >= .5 && s <= 10) || Math.max(now.acc, last.acc) > 30) return null;
+    const d = distance(last, now), v = d / s;
+    return d < Math.max(3, now.acc / 2) ? (s >= 3 || v < 3 ? 0 : null) : v > 60 ? null : v;
+  }
   // 운전 중에 묻는 말. 길 찾기 명령보다 먼저 살핀다.
   const ASK = [
+    ['speed', /(?<!제한\s?)속도|시속|몇\s?킬로(?=로|야|지|니|냐)/],
     ['cctv', /씨\s?씨\s?티\s?비|시\s?시\s?티\s?비|씨시티비|cctv/i],
     ['cause', /왜.*(막|밀|정체|안\s?가|느려)|정체|(막히|밀리)(?=네|나|는|니|지|어|고|$|\s|\?)|막혀|밀려/],
     ['history', /사고.*(많|다발|이력|자주)/],
@@ -299,6 +308,6 @@
     const score = v => (/natural|neural|online/i.test(v.name) ? 50 : 0) + (/premium|프리미엄/i.test(v.name + v.voiceURI) ? 45 : 0) + (/enhanced|고품질|향상/i.test(v.name + v.voiceURI) ? 40 : 0) + (/siri/i.test(v.name + v.voiceURI) ? 35 : 0) + (/google/i.test(v.name) ? 30 : 0) + (/yuna|유나|sunhi|injoon|hyunsu/i.test(v.name) ? 10 : 0) - (/compact|eloquence|espeak|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/i.test(v.name + v.voiceURI) ? 40 : 0);
     return list.filter(v => /^ko/i.test(v.lang)).sort((a, b) => score(b) - score(a));
   }
-  const api = { spoken, voices, carLinks, toRoute, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { spoken, speedOf, voices, carLinks, toRoute, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

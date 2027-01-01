@@ -71,4 +71,12 @@ assert.equal(C.spoken('320미터 앞에 공사 구간입니다.'), '300미터 �
 assert.deepEqual(C.voices([{ name: 'Yuna (Compact)', lang: 'ko-KR', voiceURI: 'compact' }, { name: 'Google 한국의', lang: 'ko-KR', voiceURI: 'g' }, { name: 'SunHi Online (Natural)', lang: 'ko-KR', voiceURI: 'n' }, { name: 'X', lang: 'en-US', voiceURI: 'x' }]).map(v => v.voiceURI), ['n', 'g', 'compact']);
 for (const [q, a] of [['지금 왜 막혀?', 'cause'], ['앞에 사고 났어?', 'traffic'], ['몇 차로로 가야 돼', 'lane'], ['얼마나 남았어', 'eta'], ['CCTV 보여줘', 'cctv'], ['다음 어디서 꺾어', 'next'], ['여기 사고 많은 곳이야?', 'history'], ['좌회전 언제 해', 'next']]) assert.equal(C.command(q).about, a, q);
 for (const q of ['서울역까지 차로 가자', '가까운 카페 안내해 줘', '추천해 줘', '앞에 위험한 곳 있어', '안내 끝']) assert.notEqual(C.command(q).type, 'ask', q);
+{
+  const a = { lat: 37.5, lon: 127, acc: 8, t: 0 }, b = m => ({ lat: 37.5 + m / 111195, lon: 127, acc: 8, t: 1000 });
+  assert.equal(C.speedOf(16.7, a, b(5)), 16.7); assert.equal(C.speedOf(.3, null, a), 0); assert.equal(C.speedOf(0, a, b(20)), 0);
+  assert.equal(C.speedOf(null, null, a), null); assert(Math.abs(C.speedOf(null, a, b(20)) - 20) < .1); assert.equal(C.speedOf(-1, a, b(1)), 0);
+  assert.equal(C.speedOf(null, a, { ...b(20), acc: 80 }), null); assert.equal(C.speedOf(null, a, b(500)), null);
+}
+for (const q of ['지금 속도 얼마야', '지금 몇 킬로야', '시속 몇이야']) assert.equal(C.command(q).about, 'speed', q);
+assert.equal(C.command('몇 킬로 남았어').about, 'eta'); assert.notEqual(C.command('제한속도 얼마야').about, 'speed');
 console.log('ok');
