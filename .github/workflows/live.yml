@@ -19,6 +19,6 @@ jobs:
       - if: env.ITS_KEY != ''
         run: |
           mkdir /tmp/live && node tools/live.mjs /tmp/live/events.json
-          cd /tmp/live && git init -q -b live && git add events.json
+          cd /tmp/live && git init -q -b live && git add -A
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "실시간 자료 갱신"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" live

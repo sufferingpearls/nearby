@@ -60,4 +60,15 @@ assert.equal(C.carLinks({ lat: 1, lon: 2, name: 'a,b' }).kakao, 'https://map.kak
 assert.equal(C.find(ps, o, '식당으로').name, '식당');
 assert.equal(C.find(ps, o, '커피').name, '가까운카페');
 assert.equal(C.find(ps, o, '수족관'), null);
+// 도로표지 행선지와 출구, 직진 안내 생략
+const sg = C.toRoute({ code: 'Ok', routes: [{ geometry: { coordinates: line }, legs: [{ steps: [
+  { maneuver: { type: 'depart' }, distance: 10 }, { maneuver: { type: 'new name', modifier: 'straight' }, name: '가로', distance: 10 },
+  { maneuver: { type: 'off ramp', modifier: 'slight right' }, destinations: '50: 인천, 원주', exits: '45B', distance: 10 }, { maneuver: { type: 'arrive' }, distance: 0 }] }] }] });
+assert.equal(sg.steps.length, 3); assert.equal(sg.steps[1].at, 20); assert.equal(sg.steps[1].text, '오른쪽, 45B 출구로 나가 인천·원주 방향으로 가세요');
+assert.equal(C.command('걸어서 서울역까지 안내해 줘').walk, true); assert(!C.command('서울역 안내해 줘').walk);
+assert.equal(C.spoken('서울역까지 차로 3.0km입니다. 사고 이력이 있습니다(3건).'), '서울역까지 차로 3킬로미터예요. 사고 이력이 있어요, 3건.');
+assert.equal(C.spoken('320미터 앞에 공사 구간입니다.'), '300미터 앞에 공사 구간이에요.');
+assert.deepEqual(C.voices([{ name: 'Yuna (Compact)', lang: 'ko-KR', voiceURI: 'compact' }, { name: 'Google 한국의', lang: 'ko-KR', voiceURI: 'g' }, { name: 'SunHi Online (Natural)', lang: 'ko-KR', voiceURI: 'n' }, { name: 'X', lang: 'en-US', voiceURI: 'x' }]).map(v => v.voiceURI), ['n', 'g', 'compact']);
+for (const [q, a] of [['지금 왜 막혀?', 'cause'], ['앞에 사고 났어?', 'traffic'], ['몇 차로로 가야 돼', 'lane'], ['얼마나 남았어', 'eta'], ['CCTV 보여줘', 'cctv'], ['다음 어디서 꺾어', 'next'], ['여기 사고 많은 곳이야?', 'history'], ['좌회전 언제 해', 'next']]) assert.equal(C.command(q).about, a, q);
+for (const q of ['서울역까지 차로 가자', '가까운 카페 안내해 줘', '추천해 줘', '앞에 위험한 곳 있어', '안내 끝']) assert.notEqual(C.command(q).type, 'ask', q);
 console.log('ok');

@@ -1,17 +1,23 @@
 // 경로 브리핑 화면: 자료 모으기, 3D로 미리 둘러보기, 이동 중 접근 경고, 사진, 통계
-function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
+function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw, prefs }) {
   const T = TripCore, CHUNK = 10000, FIRST = 30000;
-  const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/events.json';
+  const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/';
+  const FOCUS = { '차로 변경': /차로 변경|진출입|합류/, '유턴·P턴': /유턴|P턴/, 사고다발지: /사고다발지/, '학교 주변': /학교|어린이/, 방지턱: /방지턱|노면|비포장/, 공사: /공사/, '단속 카메라': /단속/ };
   const levels = new Set([3, 2]); // 목록에 보일 등급
-  let cur = null, marks = [], tour = null, photos = new Map(), photoQueue = Promise.resolve();
+  let cur = null, tour = null, photos = new Map(), photoQueue = Promise.resolve();
 
   const safe = (name, job) => { const c = cur; c.state[name] = '확인 중'; draw(); return job.then(s => { c.state[name] = s; }, e => { if (e?.name !== 'AbortError') c.state[name] = e?.note || '불러오지 못함'; }).then(() => { if (cur === c) draw(); }); };
-  const add = (c, items) => { if (cur === c) c.items = T.merge([...c.raw = [...c.raw, ...items]]); };
+  const add = (c, items) => { if (cur === c) {
+    // 내가 골라 둔 종류는 참고라도 주의로 올려 말로 알린다.
+    const mine = prefs().focus;
+    c.items = T.merge([...c.raw = [...c.raw, ...items]].map(i => mine.some(f => FOCUS[f]?.test(i.kind + i.title)) ? { ...i, mine: true, level: Math.max(2, i.level) } : i));
+  } };
 
   function load(nav, along = 0) {
     clear();
-    const { route, mode } = nav, signal = nav.ctrl.signal, c = cur = { nav, route, mode, raw: [], items: [], state: {}, said: new Set(), open: new Set(), upto: 0, weather: null, lastSaid: 0 };
-    add(c, T.junctions(route, mode));
+    const { route, mode } = nav, signal = nav.ctrl.signal, c = cur = { nav, route, mode, raw: [], items: [], state: {}, said: new Set(), open: new Set(), upto: 0, cams: [], weather: null, lastSaid: 0 };
+    add(c, T.moves(route, mode));
+    add(c, T.troubles(prefs().trouble, route));
     $('brief').hidden = false;
     c.ready = Promise.all([
       safe('길 위 시설', hazards(c, along).then(async s => {
@@ -21,8 +27,10 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
       })),
       safe('사고다발지 이력', history(c, signal)),
       safe('실시간 공사·사고', live(c, signal)),
+      safe('도로 CCTV', cctv(c, signal)),
       safe('실시간 날씨', weather(c, signal)),
     ]);
+    c.photos = c.ready.then(() => gather(c));
     draw();
     return c.ready;
   }
@@ -49,13 +57,22 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     return `${found.length}곳 (${info.years[0]}~${info.years[info.years.length - 1]}년 자료)`;
   }
   async function live(c, signal) {
-    const r = await fetch(LIVE, { signal, cache: 'no-cache' });
+    c.liveAt = Date.now();
+    const r = await fetch(LIVE + 'events.json', { signal, cache: 'no-cache' });
     if (r.status === 404) throw missing('자료 연결 전');
     const j = await r.json(), age = Math.round((Date.now() - Date.parse(j.updated)) / 60000);
     if (!(age < 90)) throw missing('갱신이 멈춰 쓰지 않음');
     const found = T.events(j.events, c.route);
+    c.age = Math.max(0, age);
+    c.raw = c.raw.filter(i => !i.live); // 다시 받으면 끝난 일은 지운다
     add(c, found);
     return `${found.length}건 (${Math.max(0, age)}분 전 자료)`;
+  }
+  async function cctv(c, signal) {
+    const r = await fetch(LIVE + 'cctv.json', { signal, cache: 'no-cache' });
+    if (r.status === 404) throw missing('자료 연결 전');
+    c.cams = T.cameras((await r.json()).cameras, c.route);
+    return `${c.cams.length}곳`;
   }
   async function weather(c, signal) {
     const p = c.route.pts[0], q = new URLSearchParams({ latitude: p.lat.toFixed(2), longitude: p.lon.toFixed(2), current: 'temperature_2m,precipitation,snowfall,weather_code,wind_gusts_10m,visibility,is_day', timezone: 'auto' });
@@ -79,7 +96,41 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
         return { url: f.thumburl, page: f.descriptionurl, d: Core.distance(i, at), street: /street|road|building|intersection|crossing|거리|도로|로 /i.test(words), year: (text(m.DateTimeOriginal?.value).match(/(19|20)\d\d/) || [''])[0], by: text(m.Artist?.value).slice(0, 40), licence: text(m.LicenseShortName?.value) };
       }).filter(Boolean).sort((a, b) => b.street - a.street || a.d - b.d)[0] || null;
     }));
+    photos.get(k).then(p => shots.set(k, p), () => photos.delete(k)); // 실패는 다음에 다시 찾는다
     return photos.get(k);
+  }
+  const shots = new Map(), shotOf = i => shots.get(i.lat.toFixed(4) + i.lon.toFixed(4));
+  // 출발 전에 주요 지점의 사진을 모두 찾아 내려받아 둔다. 이동 중에는 바로 꺼내 보인다.
+  async function gather(c) {
+    const list = T.key(c.items, 14);
+    c.shot = { all: list.length, done: 0, found: 0 };
+    for (const i of list) {
+      if (cur !== c) return;
+      const p = await photo(i).catch(() => undefined);
+      if (p) { c.shot.found++; new Image().src = p.url; }
+      if (p === undefined) c.shot.failed = true;
+      c.shot.done++;
+      if (cur === c) prepare(c);
+    }
+  }
+  function prepare(c) {
+    const s = Object.values(c.state), done = s.filter(x => x !== '확인 중').length, ph = c.shot, ready = s.length && done === s.length && ph && ph.done === ph.all, gaps = missed(c);
+    $('prep').hidden = c.nav.live;
+    $('prepBar').style.width = `${Math.round((done + (ph ? ph.done / Math.max(1, ph.all) * 3 : 0)) / (s.length + 3) * 100)}%`;
+    $('prepText').textContent = ready ? `준비 끝. 지점 ${c.items.length}곳, 사진 ${ph.found}장${gaps.length ? `. 못 받은 자료: ${gaps.join(', ')}` : ''}` : `준비하는 중… 자료 ${done}/${s.length}${ph ? `, 사진 ${ph.done}/${ph.all}` : ''}`;
+  }
+  // 이동 중: 다가오는 지점의 사진을 미리 띄운다.
+  let seen = null;
+  function sight(c, along) {
+    const far = c.mode === 'car' ? 900 : 150, list = T.ahead(c.items, along, far).filter(i => (i.level > 1 || i.move) && i.along > along - 5);
+    for (const i of T.ahead(c.items, along, 3000).filter(i => i.level > 1).slice(0, 4)) photo(i).catch(() => {});
+    const i = list.find(shotOf), p = i && shotOf(i);
+    $('sight').hidden = !p;
+    if (!p || seen === i.id + p.url) { if (p) $('sightText').firstChild.textContent = `${meters(Math.max(0, i.along - along))} 앞 ${i.title}`; return p && i.id; }
+    seen = i.id + p.url;
+    $('sightImg').src = p.url; $('sightImg').alt = i.title + ' 근처 사진';
+    $('sightText').replaceChildren(el('b', { textContent: `${meters(Math.max(0, i.along - along))} 앞 ${i.title}` }), el('small', { textContent: `${T.len(p.d)} 떨어진 곳, ${p.year ? p.year + '년' : '촬영 연도 미상'}. ${[p.by, p.licence].filter(Boolean).join(', ')}` }));
+    return i.id;
   }
   const roadview = i => el('a', { href: `https://map.kakao.com/link/roadview/${i.lat},${i.lon}`, target: '_blank', rel: 'noopener', textContent: '로드뷰로 실제 모습 보기' });
   async function showPhoto(i, box) {
@@ -101,7 +152,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     const kinds = l => T.counts(items.filter(i => i.level === l).map(i => ({ ...i, count: 1 }))).slice(0, 3).map(([k, c]) => `${k} ${c}곳`).join(', ');
     const part = (name, l) => `${name} ${n(l)}곳${n(l) ? `(${kinds(l)})` : ''}`;
     const gaps = missed(cur);
-    return [`${mode === 'car' ? '차로' : '걸어서'} ${meters(route.total)}, 약 ${Math.max(1, Math.round(route.duration / 60))}분입니다${mode === 'car' ? '. 교통 체증은 반영되지 않았습니다' : ''}`,
+    return [`${mode === 'car' ? '차로' : '걸어서'} ${meters(route.total)}, 약 ${mins(route.duration)}입니다${mode === 'car' ? '. 교통 체증은 반영되지 않았습니다' : ''}`,
       w?.warn.length ? w.warn.join('. ') : '',
       items.length ? `${part('경고', 3)}, ${part('주의', 2)}이 있습니다` : '확인된 자료에는 위험 지점이 없습니다',
       gaps.length ? `${gaps.join(', ')} 자료는 확인하지 못했습니다` : ''].filter(Boolean).join('. ') + '.';
@@ -115,32 +166,64 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     $('briefSum').hidden = !c.weather?.warn.length;
     $('briefGaps').textContent = Object.values(c.state).includes('확인 중') ? '확인 중' : gaps.length ? `${gaps.length}가지를 확인하지 못함` : '모두 확인함';
     $('briefState').replaceChildren(...Object.entries(c.state).map(([k, s]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: s }))));
+    prepare(c);
     const h = T.history(items), stats = [];
     if (items.length) stats.push(el('h3', { textContent: '이 경로의 주의 지점' }), bars(T.counts(items), '곳'));
     if (h.years.length) stats.push(el('h3', { textContent: '주변 사고다발지의 연도별 사고' }), bars(h.years.map(([y, n]) => [y + '년', n]), '건'), el('h3', { textContent: '사고 유형별' }), bars(h.types, '건'), el('small', { textContent: '보행노인·보행어린이·스쿨존·자전거 사고다발지로 집계된 사고만 센 값이며(차량끼리의 사고는 제외), 한 사고가 여러 유형에 들어갈 수 있습니다. 출처: 한국도로교통공단.' }));
     $('briefStats').replaceChildren(...stats);
+    $('camBox').hidden = !c.cams.length;
+    $('camCount').textContent = `${c.cams.length}곳`;
+    $('cams').replaceChildren(...c.cams.slice(0, 60).map(v => el('li', {}, el('button', { type: 'button', onclick: () => watch(v) }, el('span', {}, el('b', { textContent: v.name }), el('small', { textContent: '출발 후 ' + T.len(v.along) }))))));
     const shown = items.filter(i => levels.has(i.level));
     $('briefList').replaceChildren(...shown.map(i => {
       const box = el('div', { className: 'shot' });
       const d = el('details', { open: c.open.has(i.id), ontoggle: e => c.open[e.target.open ? 'add' : 'delete'](i.id) },
         el('summary', {}, badge(i), el('b', { textContent: i.title + (i.count > 1 ? ` ${i.count}곳` : '') }), el('small', { textContent: T.len(i.along) })),
-        el('p', { textContent: i.text }), el('div', { className: 'row' }, el('button', { type: 'button', textContent: '3D로 보기', onclick: () => { stopTour(); look(i); } }), el('button', { type: 'button', textContent: '사진', onclick: () => showPhoto(i, box) }), el('small', { textContent: i.source })), box);
+        el('p', { textContent: i.text }), el('div', { className: 'row' }, el('button', { type: 'button', textContent: '지도에서 보기', onclick: () => { stopTour(); look(i); } }), el('button', { type: 'button', textContent: '사진', onclick: () => showPhoto(i, box) }), el('small', { textContent: i.source })), box);
       return el('li', {}, d);
     }));
     if (!shown.length) $('briefList').append(el('li', { className: 'empty', textContent: items.length ? '위에서 등급을 눌러 목록을 펼치세요.' : '확인된 자료에는 위험 지점이 없습니다.' }));
-    for (const m of marks) m.remove();
-    marks = map ? T.key(items, 80).map(i => new maplibregl.Marker({ element: el('button', { type: 'button', className: 'haz lv' + i.level, textContent: '!', title: i.title, ariaLabel: `${LV[i.level]}: ${i.title}`, onclick: e => { e.stopPropagation(); stopTour(); look(i); card(i); } }) }).setLngLat([i.lon, i.lat]).addTo(map)) : [];
+    onDraw();
   }
   function look(i) {
     cur.nav.follow = false;
     const at = Math.max(0, i.along - 15);
-    map?.flyTo({ center: [i.lon, i.lat], zoom: 17.6, pitch: 60, offset: [0, -map.getContainer().clientHeight * .25], bearing: Core.bearing(Core.pointAt(cur.route, at), Core.pointAt(cur.route, at + 40)), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1800 });
+    map?.flyTo({ center: [i.lon, i.lat], zoom: cur.mode === 'car' ? 16.6 : 17.6, pitch: 45, offset: [0, -map.getContainer().clientHeight * .25], bearing: Core.bearing(Core.pointAt(cur.route, at), Core.pointAt(cur.route, at + 40)), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1800 });
   }
   function card(i, step = '') {
     const box = el('div', { className: 'shot' });
     $('card').hidden = false;
     $('cardBody').replaceChildren(badge(i), el('b', { textContent: i.title }), el('small', { textContent: `${step}출발 후 ${T.len(i.along)}` }), el('p', { textContent: i.text }), box);
     showPhoto(i, box);
+  }
+
+  // 도로 CCTV. 움직이는 동안에는 영상을 띄우지 않는다.
+  const moving = () => cur?.nav.live && (cur.speed || 0) > 1.5;
+  function watch(v) {
+    if (moving()) return tell(`${v.name} CCTV가 있습니다. 차를 세우면 보여 드릴게요.`);
+    stopTour();
+    const video = el('video', { src: v.url, controls: true, muted: true, autoplay: true, playsInline: true }), note = el('small', { textContent: '국가교통정보센터 실시간 영상' });
+    video.onerror = () => { note.textContent = '이 브라우저에서 영상을 열지 못했습니다.'; video.remove(); };
+    $('card').hidden = false;
+    $('cardBody').replaceChildren(el('b', { textContent: v.name }), el('small', { textContent: '출발 후 ' + T.len(v.along) }), el('div', { className: 'shot' }, video, note, el('a', { href: v.url, target: '_blank', rel: 'noopener', textContent: '새 창에서 열기' })));
+  }
+  // ── 운전 중 질문: 모아 둔 자료에서만 찾아 답하고, 없으면 모른다고 한다 ──
+  function answer(about, along) {
+    const c = cur, { route } = c, off = k => /전$|못함|않음|확인 중/.test(c.state[k] || ''), gap = i => `${meters(Math.max(0, i.along - along))} 앞`;
+    const next = route.steps.filter((s, i) => i > 0 && s.at > along + 5), live = T.ahead(c.items.filter(i => i.live), along, 50000), cam = c.cams.find(v => v.along > along);
+    const camText = cam ? ` ${gap(cam)}에 ${cam.name} CCTV가 있습니다. 차를 세우면 보여 드릴게요.` : '';
+    const list = live.slice(0, 3).map(i => `${gap(i)}, ${i.title.replace('실시간 ', '')}. ${i.text.replace(/[. ]+$/, '')}.`).join(' ');
+    if (about === 'cctv') return cam ? (moving() ? camText.trim() : (watch(cam), `${gap(cam)} ${cam.name} 영상입니다.`)) : off('도로 CCTV') ? 'CCTV 자료를 받지 못했습니다.' : '앞쪽 경로에 등록된 CCTV가 없습니다.';
+    if (about === 'cause' || about === 'traffic') {
+      if (off('실시간 공사·사고')) return `실시간 교통 자료가 없어서 ${about === 'cause' ? '막히는 이유를' : '지금 상황을'} 확인하지 못했습니다.${camText}`;
+      if (live.length) return `${about === 'cause' ? '확인된 원인 후보가 있습니다. ' : ''}${list} ${c.age}분 전 자료입니다.`;
+      return `앞쪽 50킬로미터 안에 등록된 사고나 공사가 없습니다. ${about === 'cause' ? '이 자료만으로는 막히는 이유를 알 수 없습니다.' : ''}${camText}`.trim();
+    }
+    if (about === 'history') { const a = T.ahead(c.items.filter(i => i.kind === '사고다발지'), along)[0]; return a ? `${gap(a)}, ${a.title.replace(': ', ', ')}. ${a.say || a.text}` : off('사고다발지 이력') ? '사고 이력 자료를 받지 못했습니다.' : '앞쪽에 집계된 사고다발지가 없습니다.'; }
+    if (about === 'lane') { const m = c.items.find(i => i.move && i.along > along && /차로/.test(i.text)); return m ? `${gap(m)}, ${m.title.replace(': ', ', ')}. ${m.say}` : '앞쪽에 차로를 옮겨야 하는 곳이 확인되지 않았습니다. 몇 차로인지까지는 자료에 없습니다.'; }
+    if (about === 'eta') { const m = (route.total - along) / route.total * route.duration; return `${meters(route.total - along)} 남았고, 약 ${mins(m)} 걸립니다. ${new Date(Date.now() + m * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}쯤 도착합니다. 교통 체증은 반영되지 않았습니다.`; }
+    if (about === 'weather') return c.weather ? `출발지 기준 ${Math.round(c.weather.temperature_2m)}도입니다. ${c.weather.warn.join('. ') || '특별히 주의할 날씨는 아닙니다'}.` : '날씨 자료를 받지 못했습니다.';
+    return next.length > 1 || next[0]?.say ? next.slice(0, 2).map((s, i) => `${i ? '그다음 ' : ''}${meters(s.at - along)} 앞에서 ${s.type === 'arrive' ? '도착합니다.' : s.say}`).join(' ') : '곧 도착합니다.';
   }
 
   // ── 3D 브리핑: 주요 지점을 차례로 날아가며 설명한다 ──
@@ -150,7 +233,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     const c = cur, me = tour = { at: 0, go: null };
     $('tour').hidden = false;
     $('briefGo').textContent = '자료를 모으는 중…';
-    await Promise.race([c.ready, new Promise(r => setTimeout(r, 30000))]);
+    await Promise.race([c.ready.then(() => c.photos), new Promise(r => setTimeout(r, 40000))]);
     if (tour !== me || cur !== c) return;
     $('briefGo').textContent = '브리핑 다시 듣기';
     c.nav.follow = false;
@@ -179,7 +262,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
       map.resize();
       const h = map.getContainer().clientHeight, pad = Math.min(50, h * .12), b = new maplibregl.LngLatBounds();
       route.pts.forEach(p => b.extend([p.lon, p.lat]));
-      map.fitBounds(b, { padding: { left: innerWidth >= 800 ? 470 : pad, right: pad, top: h > 380 ? 70 : pad, bottom: h > 380 ? 110 : pad }, pitch: 30, duration: 1000 });
+      map.fitBounds(b, { padding: { left: innerWidth >= 800 ? 490 : h > 380 ? 75 : pad, right: h > 380 ? 75 : pad, top: h > 380 ? 80 : pad, bottom: h > 380 ? 110 : pad }, pitch: 0, bearing: 0, duration: 1000 });
     }, 200);
   }
   function stopTour() { const on = tour; tour = null; on?.go?.(); if (on) window.speechSynthesis?.cancel(); $('tour').hidden = true; $('card').hidden = true; $('briefGo').textContent = '3D 브리핑 시작'; }
@@ -188,16 +271,23 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   // ── 이동 중: 다가오는 위험을 속도에 맞춰 미리 알린다 ──
   function move(along, speed = 0) {
     if (!cur) return;
-    const c = cur, lead = c.mode === 'car' ? Math.max(250, Math.min(700, speed * 15)) : 60;
+    const c = cur, lead = (c.mode === 'car' ? Math.max(250, Math.min(700, speed * 15)) : 60) * (prefs().beginner ? 1.6 : 1);
+    c.speed = speed;
+    $('prep').hidden = true;
+    if (moving() && $('cardBody').querySelector('video')) { $('card').hidden = true; $('cardBody').replaceChildren(); }
+    if (Date.now() - c.liveAt > 600000) safe('실시간 공사·사고', live(c, c.nav.ctrl.signal)); // 10분마다 새로 받는다
+    const pictured = sight(c, along);
     if (c.upto < c.route.total && c.upto - along < 5000 && Date.now() >= (c.nextTry || 0)) safe('길 위 시설', hazards(c, Math.max(c.upto, along)));
-    $('ahead').replaceChildren(...T.ahead(c.items, along).slice(0, 3).map(i => el('li', {}, badge(i), `${i.along > along ? meters(i.along - along) + ' 앞' : '지금 구간'}: ${i.title}`)));
+    $('ahead').replaceChildren(...T.ahead(c.items, along).filter(i => i.level > 1 && i.id !== pictured).slice(0, 3).map(i => el('li', {}, badge(i), `${i.along > along ? meters(i.along - along) + ' 앞' : '지금 구간'}: ${i.title}`)));
     // 가벼운 참고는 화면에만. 한꺼번에 겹치면 위험한 것부터 말한다.
     const near = T.ahead(c.items, along, lead).filter(i => i.level > 1 && !c.said.has(i.id)).sort((a, b) => b.level - a.level || a.along - b.along)[0];
     if (!near || Date.now() - c.lastSaid < 6000) return;
     c.said.add(near.id);
     c.lastSaid = Date.now();
     const d = near.along - along;
-    tell(`${d > 15 ? meters(d) + ' 앞' : '지금'}, ${near.title}. ${near.say || (c.mode === 'car' ? '' : near.text)}`.trim(), true);
+    // 회전은 길 안내가 곧 말하므로 가까우면 이유만 덧붙인다.
+    if (near.move && d < 150) return near.say && tell(near.say, true);
+    tell(`${d > 15 ? meters(d) + ' 앞' : '지금'}, ${near.title.replace(': ', ', ')}. ${near.say || (c.mode === 'car' ? '' : near.text)}`.trim(), true);
   }
   function aheadText(along) {
     const a = cur ? T.ahead(cur.items, along).slice(0, 3) : [];
@@ -206,16 +296,18 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   function clear() {
     stopTour();
     cur = null;
-    for (const m of marks) m.remove();
-    marks = [];
     $('brief').hidden = true;
     $('ahead').replaceChildren();
+    $('sight').hidden = $('prep').hidden = true;
   }
   $('briefGo').onclick = brief;
   $('briefRetry').onclick = () => { if (cur) load(cur.nav, cur.nav.along); };
   $('tourPrev').onclick = () => jump(-1);
   $('tourNext').onclick = () => jump(1);
   $('tourStop').onclick = stopTour;
-  $('cardClose').onclick = () => { if (tour) stopTour(); else $('card').hidden = true; };
-  return { fit, load, clear, brief, move, aheadText, stopTour };
+  $('cardClose').onclick = () => { if (tour) stopTour(); else { $('card').hidden = true; $('cardBody').replaceChildren(); } };
+  $('sightImg').onerror = () => { $('sight').hidden = true; };
+  const items = () => cur?.items || [];
+  const open = id => { const i = items().find(i => String(i.id) === String(id)); if (i) { stopTour(); look(i); card(i); } };
+  return { FOCUS: Object.keys(FOCUS), items, open, answer, fit, load, clear, brief, move, aheadText, stopTour };
 }

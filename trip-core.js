@@ -110,23 +110,42 @@
 
   const turn = (a, b) => Math.abs((a - b + 540) % 360 - 180);
   // 갈림길 모양으로 헷갈리기 쉬운 곳을 고른다.
-  function junctions(route, mode) {
-    const out = [], close = mode === 'car' ? 150 : 30;
-    route.steps.forEach((s, i) => {
-      if (!s.fork || /depart|arrive/.test(s.type)) return;
-      const { bearings = [], entry = [], out: o } = s.fork, inn = s.fork.in, why = [];
+  // 회전·유턴·P턴·진출입·차로 변경 등 손을 써야 하는 곳. 헷갈릴 이유가 있으면 주의로 올린다.
+  const side = s => /left/.test(s.modifier || '') ? '왼쪽' : /right/.test(s.modifier || '') ? '오른쪽' : '';
+  function moves(route, mode) {
+    const out = [], car = mode === 'car', close = car ? 150 : 30, steps = route.steps;
+    const sharp = (s, d) => s && /^(turn|end of road|continue)$/.test(s.type) && new RegExp(`^(sharp )?${d}$`).test(s.modifier || '');
+    let loop = -1;
+    steps.forEach((s, i) => {
+      if (/depart|arrive/.test(s.type)) return;
+      const { bearings = [], entry = [], out: o } = s.fork || {}, inn = s.fork?.in, why = [], prev = steps[i - 1], next = steps[i + 1];
+      let level = 1, from, last, kind = s.modifier === 'uturn' ? '유턴' : /roundabout|rotary/.test(s.type) ? '회전 교차로' : s.type === 'merge' ? '합류' : /ramp/.test(s.type) ? '진출입' : /^(sharp )?left$/.test(s.modifier) ? '좌회전' : /^(sharp )?right$/.test(s.modifier) ? '우회전' : '갈림길';
       const similar = bearings.filter((b, k) => k !== o && k !== inn && entry[k] && turn(b, bearings[o]) <= 50).length;
       if (similar) why.push('비슷한 방향으로 갈라지는 길이 있습니다');
       if (bearings.length >= 5) why.push(`길이 ${bearings.length}갈래로 만납니다`);
-      if (/roundabout|rotary/.test(s.type)) why.push('회전 교차로라 나가는 길을 세어야 합니다');
-      if (mode === 'car' && /fork|ramp|merge/.test(s.type)) why.push('차로를 미리 맞춰야 합니다');
-      if (s.modifier === 'uturn') why.push('되돌아가는 구간입니다');
-      const next = route.steps[i + 1];
-      if (next && next.type !== 'arrive' && next.at - s.at < close) why.push(`바로 ${len(next.at - s.at)} 뒤에 또 꺾습니다(${next.text})`);
-      if (why.length) out.push({ id: 'j' + i, kind: '헷갈리는 길', level: 2, title: s.road ? `${s.road} 갈림길` : '헷갈리기 쉬운 갈림길', text: `${s.text}. ${why.join('. ')}.`, say: why.join('. ') + '.', along: s.at, ...C.pointAt(route, s.at), source: '경로 모양 분석' });
+      if (kind === '회전 교차로') why.push('나가는 길을 세어야 합니다');
+      if (kind === '유턴') why.push('유턴 차로와 허용 신호를 확인하세요');
+      const d = sharp(s, 'right') ? 'right' : sharp(s, 'left') ? 'left' : '';
+      if (car && d && i > loop && sharp(steps[i + 1], d) && sharp(steps[i + 2], d) && steps[i + 2].at - s.at < 900) {
+        kind = 'P턴'; loop = i + 2; last = steps[i + 2].at;
+        why.push(`${d === 'right' ? '오른쪽' : '왼쪽'}으로 세 번 돌아 방향을 바꿉니다`);
+      }
+      // 들어선 쪽과 나갈 쪽이 반대면 그 사이에 차로를 건너가야 한다. 오른쪽에서 합류하면(왼쪽으로 붙음) 오른쪽 차로에 있다.
+      const want = side(s), had = prev && !/depart/.test(prev.type) ? (prev.type === 'merge' ? { 왼쪽: '오른쪽', 오른쪽: '왼쪽' }[side(prev)] : side(prev)) : '', gap = prev ? s.at - prev.at : Infinity;
+      if (car && kind !== 'P턴' && i > loop && s.type !== 'merge' && want && had && want !== had && gap < (prev.type === 'merge' ? 2500 : 700)) {
+        from = prev.at;
+        why.unshift(`앞에서 ${had} 차로로 들어선 뒤 ${len(gap)} 안에 ${want} 차로로 옮겨야 합니다`);
+        if (!/유턴/.test(kind)) kind = '차로 변경';
+      } else if (car && want && /fork|ramp/.test(s.type)) why.push(`미리 ${want} 차로로 옮겨 두세요`);
+      if (next && next.type !== 'arrive' && next.at - s.at < close) why.push(`이어서 ${len(next.at - s.at)} 뒤에 ${next.say.replace(/[. ]+$/, '')}`);
+      if (/유턴|P턴|차로 변경|회전 교차로/.test(kind) || similar || bearings.length >= 5 || (next && next.type !== 'arrive' && next.at - s.at < close)) level = 2;
+      const name = s.dest || s.road, act = /차로 변경/.test(kind) ? `${want} 차로로 변경` : kind;
+      out.push({ id: 'j' + i, kind, move: true, level, title: name ? `${act}: ${name}` : act, text: `${s.text}. ${why.length ? why.join('. ') + '.' : ''}`.trim(), say: why.length ? why.join('. ') + '.' : '', along: s.at, from, last, ...C.pointAt(route, s.at), source: '경로 모양 분석' });
     });
     return out;
   }
+  // 사용자가 지난번에 경로를 벗어난 곳
+  const troubles = (spots, route) => spots.map((p, i) => ({ p, i, at: nearest(route, p) })).filter(x => x.at && x.at.off < 40).map(({ p, i, at }) => ({ id: 'me' + i, kind: '지난번 벗어난 곳', level: 2, title: '지난번에 길을 벗어난 곳', text: `이 근처에서 ${p.n > 1 ? p.n + '번 ' : ''}경로를 벗어난 적이 있습니다. 표지를 한 번 더 확인하세요.`, say: '표지를 한 번 더 확인하세요.', along: at.along, lat: p.lat, lon: p.lon, source: '내 주행 기록(이 기기)' }));
 
   // 사고다발지 자료는 0.5도 칸으로 나뉜 파일이다. 경로가 지나는 칸만 받는다.
   const cellOf = (lat, lon) => `${Math.floor(lat * 2)}_${Math.floor(lon * 2)}`;
@@ -160,10 +179,11 @@
     return { years: by(rows, 3).sort((a, b) => a[0] - b[0]), types: by(rows, 2).sort((a, b) => b[1] - a[1]) };
   }
 
+  const cameras = (list, route) => list.map(v => ({ v, n: nearest(route, v, 80) })).filter(x => x.n && /^https:/.test(x.v.url)).map(({ v, n }) => ({ name: v.name, url: v.url, along: n.along, lat: v.lat, lon: v.lon })).sort((a, b) => a.along - b.along);
   function events(list, route) {
     return list.map((e, i) => {
       const n = nearest(route, e, 60);
-      return n && { id: 'e' + i, kind: '실시간 돌발', level: /사고|공사|통제|재난/.test(e.type) ? 3 : 2, title: `실시간 ${e.type}`, text: [e.road, e.message].filter(Boolean).join(': ') || '돌발 상황이 등록되어 있습니다.', along: n.along, ...C.pointAt(route, n.along), source: '국가교통정보센터' };
+      return n && { id: `e${e.lat},${e.lon},${e.type}`, live: true, kind: '실시간 돌발', level: /사고|공사|통제|재난/.test(e.type) ? 3 : 2, title: `실시간 ${e.type}`, text: [e.road, e.message].filter(Boolean).join(': ') || '돌발 상황이 등록되어 있습니다.', along: n.along, ...C.pointAt(route, n.along), source: '국가교통정보센터' };
     }).filter(Boolean);
   }
 
@@ -185,15 +205,15 @@
     const out = [];
     for (const i of [...items].sort((a, b) => a.along - b.along || b.level - a.level)) {
       const same = out.find(o => o.title === i.title && i.along - o.last < 60);
-      if (same) { same.count++; same.last = i.along; } else out.push({ ...i, count: 1, last: i.along });
+      if (same) { same.count++; same.last = i.along; } else out.push({ ...i, count: 1, last: i.last ?? i.along });
     }
     return out;
   }
   // 브리핑에서 먼저 볼 지점: 위험한 순으로 고른 뒤 지나는 순서로 보여 준다.
-  const key = (items, n = 8) => [...items].sort((a, b) => b.level - a.level || a.along - b.along).slice(0, n).sort((a, b) => a.along - b.along);
+  const key = (items, n = 10) => [...items].sort((a, b) => b.level - a.level || !!b.mine - !!a.mine || a.along - b.along).slice(0, n).sort((a, b) => a.along - b.along);
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, junctions, cellOf, cells, accidents, history, events, weather, merge, key, ahead, counts, len };
+  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, weather, merge, key, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

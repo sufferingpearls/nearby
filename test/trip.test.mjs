@@ -11,8 +11,8 @@ const route = C.toRoute({ code: 'Ok', routes: [{ duration: 600, geometry: { coor
   { distance: 20, name: 'B길', maneuver: { type: 'turn', modifier: 'right' }, intersections: [{ bearings: [0, 60, 90, 180, 270], entry: [true, true, true, false, true], in: 3, out: 2 }] },
   { distance: 280, name: '', maneuver: { type: 'turn', modifier: 'left' }, intersections: [{ bearings: [0, 90, 270], entry: [true, true, false], in: 2, out: 1 }] },
   { distance: 0, name: '', maneuver: { type: 'arrive' } }] }] }] });
-const j = T.junctions(route, 'walk');
-assert.equal(j.length, 1);
+const j = T.moves(route, 'walk');
+assert.equal(j.length, 2); assert.equal(j[0].level, 2);
 assert(/비슷한 방향/.test(j[0].text) && /5갈래/.test(j[0].text) && /20m 뒤/.test(j[0].text), j[0].text);
 const node = (id, x, y, tags) => ({ type: 'node', id, ...at(x, y), tags }), way = (id, pts, tags) => ({ type: 'way', id, geometry: pts.map(p => at(...p)), tags });
 const osm = T.fromOsm({ elements: [
@@ -52,4 +52,16 @@ assert.deepEqual([c.type, c.from, c.to, c.car, c.carplay, c.brief], ['trip', '�
 assert.deepEqual([C.command('여기서부터 서울역까지').type, C.command('여기서부터 서울역까지').from], ['trip', '']);
 assert.deepEqual([C.command('여기서 덕수궁까지 브리핑해 줘').type, C.command('여기서 덕수궁까지').from], ['trip', '']);
 assert.equal(C.command('앞에 위험한 곳 있어').type, 'ahead'); assert.equal(C.command('브리핑 시작').type, 'brief');
+// P턴과 차로 변경
+const path = [[0, 0], [0, 300], [100, 300], [100, 200], [-300, 200], [-300, 900]], step = (type, modifier, distance, name = '') => ({ maneuver: { type, modifier }, distance, name });
+const car = C.toRoute({ code: 'Ok', routes: [{ duration: 200, geometry: { coordinates: path.map(p => ll(...p)) }, legs: [{ steps: [step('depart', '', 300), step('turn', 'right', 100), step('turn', 'right', 100), step('turn', 'right', 400, '가로'), step('turn', 'right', 700), step('arrive', '', 0)] }] }] });
+const mv = T.moves(car, 'car');
+assert.equal(mv[0].kind, 'P턴'); assert.equal(mv[0].level, 2); assert.equal(mv.filter(m => m.kind === 'P턴').length, 1);
+const lane = C.toRoute({ code: 'Ok', routes: [{ duration: 200, geometry: { coordinates: path.map(p => ll(...p)) }, legs: [{ steps: [step('depart', '', 300), step('turn', 'right', 200), step('turn', 'left', 400, '나로'), step('merge', 'slight left', 600), step('off ramp', 'slight left', 200), step('arrive', '', 0)] }] }] });
+const lv = T.moves(lane, 'car');
+assert.equal(lv[1].title, '왼쪽 차로로 변경: 나로'); assert.equal(lv[3].kind, '차로 변경'); assert(lv[1].from < lv[1].along);
+assert(!T.moves(lane, 'walk').some(m => m.kind === '차로 변경'));
+assert.equal(T.troubles([{ ...at(5, 250), n: 2 }, { ...at(900, 250), n: 1 }], route).length, 1);
+assert.equal(T.cameras([{ ...at(5, 100), name: 'a', url: 'https://x/a.m3u8' }, { ...at(5, 120), name: 'b', url: 'http://x' }, { ...at(900, 100), name: 'c', url: 'https://x' }], route).length, 1);
+assert.equal((await import('../tools/live.mjs')).convertCctv({ response: { data: [{ coordx: '127.1', coordy: '37.5', cctvname: '[경부선] 서초', cctvurl: 'https://x/y.m3u8' }] } })[0].lon, 127.1);
 console.log('ok');

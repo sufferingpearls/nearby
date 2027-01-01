@@ -166,13 +166,23 @@
 
   // ── 길 안내 ──
   const SIDE = { left: '왼쪽으로', right: '오른쪽으로', 'slight left': '왼쪽 방향으로', 'slight right': '오른쪽 방향으로', 'sharp left': '왼쪽으로 크게 꺾어', 'sharp right': '오른쪽으로 크게 꺾어', straight: '직진해서', uturn: '뒤로 돌아' };
+  // 도로표지에 적힌 행선지. '50: 인천, 원주' → '인천·원주'
+  const signpost = s => (s.destinations || '').replace(/(^|,\s*)[\w-]+:\s*/g, '$1').split(/,\s*/).filter(Boolean).slice(0, 2).join('·');
+  const TURN = { left: '좌회전', right: '우회전', 'sharp left': '크게 좌회전', 'sharp right': '크게 우회전', uturn: '유턴' };
+  function stepSay(s) {
+    const m = s.maneuver, name = signpost(s) || s.name, to = name ? ` ${name} 방향이에요.` : '';
+    if (/roundabout|rotary/.test(m.type)) return `회전 교차로가 있어요.${to}`;
+    if (m.type === 'merge') return `본선에 합류하세요.${to}`;
+    if (/ramp/.test(m.type)) return `${/left/.test(m.modifier) ? '왼쪽' : '오른쪽'}${s.exits ? ' ' + s.exits.split(/[;,]/)[0] + '번 출구로 나가세요.' : ' 길로 빠지세요.'}${to}`;
+    return TURN[m.modifier] ? `${TURN[m.modifier]}하세요.${to}` : `${/left/.test(m.modifier) ? '왼쪽 길로' : /right/.test(m.modifier) ? '오른쪽 길로' : '계속 직진'} ${/left|right/.test(m.modifier) ? '가세요.' : '하세요.'}${to}`.replace('직진 하세요', '직진하세요');
+  }
   function stepText(s) {
-    const m = s.maneuver, road = s.name ? `${s.name} 방향으로 ` : '';
+    const m = s.maneuver, name = signpost(s) || s.name, road = name ? `${name} 방향으로 ` : '';
     if (m.type === 'arrive') return '목적지에 도착합니다';
     if (m.type === 'depart') return `${road}출발하세요`;
     if (/roundabout|rotary/.test(m.type)) return `회전 교차로를 지나 ${road}가세요`;
-    const side = SIDE[m.modifier] || '계속';
-    return s.name ? `${side.replace(/ ?방향으로$|으로$/, '')}, ${s.name} 방향으로 가세요` : `${side} 가세요`;
+    const side = SIDE[m.modifier] || '계속', exit = s.exits ? `${s.exits.split(/[;,]/)[0]} 출구로 나가 ` : '', verb = m.type === 'merge' ? '합류하세요' : '가세요';
+    return name ? `${side.replace(/ ?방향으로$|으로$/, '')}, ${exit}${name} 방향으로 ${verb}` : `${side} ${exit}${verb}`;
   }
   // OSRM 응답을 안내에 쓸 형태로: 좌표, 누적 거리, 단계별 시작 지점(출발점에서의 거리)
   function toRoute(json) {
@@ -182,7 +192,12 @@
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distance(pts[i - 1], pts[i]));
     const total = cum[cum.length - 1], steps = [], duration = r.duration || total / 1.1;
     let at = 0;
-    for (const s of r.legs[0].steps) { steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s), type: s.maneuver.type, modifier: s.maneuver.modifier, road: s.name || '', fork: s.intersections?.[0] }); at += s.distance; }
+    for (const s of r.legs[0].steps) {
+      // 길 이름만 바뀌거나 그대로 직진하는 곳은 안내하지 않는다.
+      if (s.maneuver.modifier === 'straight' && /^(new name|continue|turn|notification)$/.test(s.maneuver.type)) { at += s.distance; continue; }
+      steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s), say: stepSay(s), type: s.maneuver.type, modifier: s.maneuver.modifier, road: s.name || '', dest: signpost(s), exit: (s.exits || '').split(/[;,]/)[0], fork: s.intersections?.[0] });
+      at += s.distance;
+    }
     return { pts, cum, total, steps, duration };
   }
   function pointAt(route, d) {
@@ -221,7 +236,22 @@
   // ── 말로 하는 명령 ──
   const ORDER = [/1번|일번|첫/, /2번|이번 거|두\s?번째/, /3번|삼번|세\s?번째/, /4번|사번|네\s?번째/, /5번|오번|다섯/, /6번|육번|여섯/];
   const CAR = /카플레이(로|에서|에)?|자동차로?|운전해서|운전|차로(?=\s|$)/;
+  // 운전 중에 묻는 말. 길 찾기 명령보다 먼저 살핀다.
+  const ASK = [
+    ['cctv', /씨\s?씨\s?티\s?비|시\s?시\s?티\s?비|씨시티비|cctv/i],
+    ['cause', /왜.*(막|밀|정체|안\s?가|느려)|정체|(막히|밀리)(?=네|나|는|니|지|어|고|$|\s|\?)|막혀|밀려/],
+    ['history', /사고.*(많|다발|이력|자주)/],
+    ['traffic', /(사고|공사|통제|행사|돌발).*(있|났|나|어디|뭐|몇|\?)|교통\s?(정보|상황|방송)/],
+    ['lane', /(몇|어느|무슨)\s?차(로|선)|차(로|선)\s?(변경|바꿔|바꾸|옮)/],
+    ['eta', /얼마나\s?(남|걸|더)|몇\s?(분|시간|킬로)|언제\s?도착|도착.*(언제|몇\s?시)|몇\s?시.*도착/],
+    ['weather', /날씨|비\s?(와|오)|눈\s?(와|오)|미끄/],
+    ['next', /다음\s?(안내|길|회전|에|은|이정표|뭐|어디)|어느\s?쪽|어디서\s?(꺾|돌|회전|빠)|(좌회전|우회전|유턴|피턴|P턴).*(어디|언제|있)/i],
+  ];
+  const WALK = /걸어서?(\s?가(자|는|기))?(?=\s|$)|도보로?/;
   function command(text) {
+    const ask = ASK.find(([, r]) => r.test(text));
+    if (ask && !/브리핑|까지.*(가자|안내|데려)/.test(text)) return { type: 'ask', about: ask[0] };
+    if (WALK.test(text)) return { ...command(text.replace(WALK, ' ') + ' 가자'), walk: true };
     if (CAR.test(text)) return { ...command(text.replace(CAR, ' ') + ' 가자'), car: true, carplay: /카플레이/.test(text) };
     const t = text.trim().replace(/[.?!]/g, '');
     const go = /안내|가자|가고|데려|길\s?찾/.test(t);
@@ -255,6 +285,20 @@
     return null;
   }
 
-  const api = { carLinks, toRoute, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  // 화면 글을 사람이 말하듯 바꾼다. 괄호와 기호를 풀고 '-습니다'를 '-어요'로.
+  const TALK = [[/시작합니다/g, '시작할게요'], [/찾습니다/g, '찾아볼게요'], [/있습니다/g, '있어요'], [/없습니다/g, '없어요'], [/했습니다/g, '했어요'], [/마쳤습니다/g, '마쳤어요'], [/도착합니다/g, '도착해요'], [/합니다/g, '해요'], [/됩니다/g, '돼요'],
+    [/갈라집니다/g, '갈라져요'], [/꺾습니다/g, '꺾어요'], [/만납니다/g, '만나요'], [/지납니다/g, '지나가요'], [/건넙니다/g, '건너요'], [/않습니다/g, '않아요'], [/않았습니다/g, '않았어요'], [/같습니다/g, '같아요'], [/바꿨습니다/g, '바꿨어요'], [/넣었습니다/g, '넣었어요'], [/뺐습니다/g, '뺐어요'], [/엽니다/g, '열게요'],
+    [/(.)입니다/g, (_, c) => c + ((c.charCodeAt(0) - 0xac00) % 28 > 0 || !/[가-힣]/.test(c) ? '이에요' : '예요')]];
+  function spoken(text) {
+    let t = text.replace(/\(([^)]*)\)/g, ', $1,').replace(/·/g, ', ').replace(/(\d+(?:\.\d+)?)km\b/g, '$1킬로미터').replace(/(\d+)m\b/g, '$1미터').replace(/(\d{3,})미터/g, (_, n) => `${Math.round(n / 50) * 50}미터`).replace(/(\d)\.0킬로/g, '$1킬로');
+    for (const [a, b] of TALK) t = t.replace(a, b);
+    return t.replace(/,\s*([.,])/g, '$1').replace(/\s+/g, ' ').trim();
+  }
+  // 기기에 있는 한국어 목소리를 자연스러운 순서로 늘어놓는다.
+  function voices(list) {
+    const score = v => (/natural|neural|online/i.test(v.name) ? 50 : 0) + (/premium|프리미엄/i.test(v.name + v.voiceURI) ? 45 : 0) + (/enhanced|고품질|향상/i.test(v.name + v.voiceURI) ? 40 : 0) + (/siri/i.test(v.name + v.voiceURI) ? 35 : 0) + (/google/i.test(v.name) ? 30 : 0) + (/yuna|유나|sunhi|injoon|hyunsu/i.test(v.name) ? 10 : 0) - (/compact|eloquence|espeak|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/i.test(v.name + v.voiceURI) ? 40 : 0);
+    return list.filter(v => /^ko/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+  }
+  const api = { spoken, voices, carLinks, toRoute, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
