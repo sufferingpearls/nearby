@@ -93,4 +93,12 @@ assert.equal(T.approach(1000, 260, 0), 740); assert.equal(T.approach(1000, 260, 
   const got = T.key([...near, ...rest], 5).map(i => i.along);
   for (const r of rest) assert(got.includes(r.along)); assert.equal(got.length, 5);
 }
+{ // 사진 고르기
+  const P = (await import('node:module')).createRequire(import.meta.url)('../photos.js');
+  const a = (from, d, by, page, street = true) => ({ from, d, by, page, street, year: '2020' });
+  const got = P.choose([a('위키미디어', 10, 'A', 'File:1'), a('위키미디어', 12, 'A', 'File:2'), a('위키미디어', 90, 'B', 'File:3'), a('위키백과', 300, '', 'File:4', false), a('위키백과', 50, '', 'File:1', false)]);
+  assert.deepEqual(got.map(p => p.page), ['File:1', 'File:3', 'File:4']);
+  assert.deepEqual(P.choose([]), []);
+  assert(P.fresh({ at: 0, list: [1] }, 50 * 86400000)); assert(!P.fresh({ at: 0, list: [] }, 8 * 86400000)); assert(!P.fresh(null, 0));
+}
 console.log('ok');

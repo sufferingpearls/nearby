@@ -1,5 +1,5 @@
 // 경로 브리핑 화면: 자료 모으기, 3D로 미리 둘러보기, 이동 중 접근 경고, 사진, 통계
-function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onTour, onDraw, prefs }) {
+function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, cover, onTour, onDraw, prefs }) {
   const T = TripCore, CHUNK = 10000, FIRST = 30000;
   const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/';
   const FOCUS = { '차로 변경': /차로 변경|진출입|합류/, '유턴·P턴': /유턴|P턴/, 사고다발지: /사고다발지/, '학교 주변': /학교|어린이/, 방지턱: /방지턱|노면|비포장/, 공사: /공사/, '단속 카메라': /단속/ };
@@ -103,36 +103,59 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onT
   }
 
   // ── 사진: 위키미디어 공용의 위치 기록 사진. 행사·인물 사진은 거른다 ──
+  const wait = ms => new Promise(r => setTimeout(r, Math.max(0, ms))), box = Photos.store();
+  let photoFree = 0, photoRest = 6000; // photoFree 뒤에 다음 사진을 찾는다. 사진 서버에 몰아서 묻지 않고, 거절당하면 점점 길게 쉰다.
+  async function ask(host, q) {
+    await wait(photoFree - Date.now());
+    photoFree = Date.now() + 1000;
+    try {
+      const j = await getJSON(`https://${host}/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'geosearch', ...q }), { again: true }, 12000, new AbortController().signal);
+      if (j.error) throw new Error('붐빔 429 ' + j.error.code); // 붐비면 200으로 오류를 보내기도 한다. '사진 없음'으로 저장하면 안 된다.
+      photoRest = 6000;
+      return j;
+    } catch (e) { photoFree = Date.now() + photoRest; photoRest = Math.min(60000, photoRest * 2); throw e; } // 거절이 브라우저에는 연결 실패로 보이기도 해서 이유를 가리지 않고 쉰다
+  }
+  const spotKey = i => i.lat.toFixed(4) + ',' + i.lon.toFixed(4);
+  // 지점 하나의 사진 목록(최대 3장). 저장해 둔 것이 있으면 인터넷에 묻지 않는다.
   function photo(i) {
-    const k = i.lat.toFixed(4) + i.lon.toFixed(4);
-    if (!photos.has(k)) photos.set(k, photoQueue = photoQueue.catch(() => {}).then(async () => {
-      const q = new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'geosearch', ggsnamespace: 6, ggscoord: `${i.lat.toFixed(5)}|${i.lon.toFixed(5)}`, ggsradius: 150, ggslimit: 30, prop: 'imageinfo|coordinates', colimit: 30, iiprop: 'url|extmetadata|mime', iiurlwidth: 640, iiextmetadatafilter: 'DateTimeOriginal|LicenseShortName|Artist|Categories' });
-      const j = await getJSON('https://commons.wikimedia.org/w/api.php?' + q, {}, 12000, new AbortController().signal);
-      const text = h => new DOMParser().parseFromString(h || '', 'text/html').body.textContent.trim();
-      return Object.values(j.query?.pages || {}).map(p => {
-        const f = p.imageinfo?.[0], m = f?.extmetadata || {}, at = p.coordinates?.[0];
-        if (!f?.thumburl || !at || f.mime !== 'image/jpeg') return null;
-        const words = p.title + ' ' + (m.Categories?.value || '');
-        if (/interview|people|portrait|concert|festival|event|exercise|protest|demonstration|ceremony|food|press|players|actors|interior|museum coll|인물|행사|집회/i.test(words)) return null;
-        return { url: f.thumburl, page: f.descriptionurl, d: Core.distance(i, at), street: /street|road|building|intersection|crossing|거리|도로|로 /i.test(words), year: (text(m.DateTimeOriginal?.value).match(/(19|20)\d\d/) || [''])[0], by: text(m.Artist?.value).slice(0, 40), licence: text(m.LicenseShortName?.value) };
-      }).filter(Boolean).sort((a, b) => b.street - a.street || a.d - b.d)[0] || null;
-    }));
-    photos.get(k).then(p => shots.set(k, p), () => photos.delete(k)); // 실패는 다음에 다시 찾는다
+    const k = spotKey(i);
+    if (!photos.has(k)) {
+      photos.set(k, (async () => {
+        const saved = await box.get(k);
+        if (Photos.fresh(saved, Date.now())) return saved.list;
+        const job = photoQueue = photoQueue.catch(() => {}).then(async () => {
+          const text = h => new DOMParser().parseFromString(h || '', 'text/html').body.textContent.trim(), at = `${i.lat.toFixed(5)}|${i.lon.toFixed(5)}`;
+          const near = await ask('commons.wikimedia.org', { ggsnamespace: 6, ggscoord: at, ggsradius: 300, ggslimit: 40, prop: 'imageinfo|coordinates', colimit: 40, iiprop: 'url|extmetadata|mime', iiurlwidth: 640, iiextmetadatafilter: 'DateTimeOriginal|Artist|LicenseShortName|Categories' }).catch(() => null);
+          const known = await ask('ko.wikipedia.org', { ggscoord: at, ggsradius: 700, ggslimit: 10, prop: 'pageimages|coordinates', colimit: 10, piprop: 'thumbnail|name', pithumbsize: 640, pilimit: 10 }).catch(() => null);
+          const list = Photos.choose([...Photos.fromCommons(near, i, text, Core.distance), ...Photos.fromWiki(known, i, Core.distance)]);
+          if (!list.length && (!near || !known)) throw new Error('사진을 못 받음');
+          return Object.assign(list, { whole: !!near && !!known });
+        });
+        const list = await job.catch(e => { if (saved?.list.length) return saved.list; throw e; }); // 못 받으면 오래된 것이라도 쓴다
+        if (list.whole) box.put(k, [...list]);
+        return list;
+      })());
+      photos.get(k).then(l => shots.set(k, l.find(p => p.from !== '위키백과') || null), () => photos.delete(k)); // 실패는 다음에 다시 찾는다
+    }
     return photos.get(k);
   }
-  const shots = new Map(), shotOf = i => shots.get(i.lat.toFixed(4) + i.lon.toFixed(4));
+  const shots = new Map(), shotOf = i => shots.get(spotKey(i));
   // 출발 전에 주요 지점의 사진을 모두 찾아 내려받아 둔다. 이동 중에는 바로 꺼내 보인다.
   async function gather(c) {
     const list = T.key(c.items, 14);
     c.shot = { all: list.length, done: 0, found: 0 };
-    for (const i of list) {
-      if (cur !== c) return;
+    const look = async (i, last) => {
       const p = await photo(i).catch(() => undefined);
-      if (p) { c.shot.found++; new Image().src = p.url; }
+      if (p === undefined && !last) return false;
+      if (p) { c.shot.found += p.length; for (const x of p) await box.file(x.url); }
       if (p === undefined) c.shot.failed = true;
       c.shot.done++;
       if (cur === c) prepare(c);
-    }
+      return true;
+    };
+    const again = [];
+    for (const i of list) { if (cur !== c) return; if (!await look(i)) again.push(i); }
+    for (const i of again) { if (cur !== c) return; await look(i, true); }
   }
   function prepare(c) {
     const s = Object.values(c.state), done = s.filter(x => x !== '확인 중').length, ph = c.shot, ready = s.length && done === s.length && ph && ph.done === ph.all, gaps = missed(c);
@@ -149,18 +172,25 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onT
     $('sight').hidden = !p;
     if (!p || seen === i.id + p.url) { if (p) $('sightText').firstChild.textContent = `${meters(Math.max(0, i.along - along))} 앞 ${i.title}`; return p && i.id; }
     seen = i.id + p.url;
-    $('sightImg').src = p.url; $('sightImg').alt = i.title + ' 근처 사진';
+    const mark = seen; $('sightImg').onerror = () => { if (seen === mark) { shots.set(spotKey(i), null); $('sight').hidden = true; } }; box.file(p.url).then(u => { if (seen === mark) $('sightImg').src = u; }); $('sightImg').alt = i.title + ' 근처 사진';
     $('sightText').replaceChildren(el('b', { textContent: `${meters(Math.max(0, i.along - along))} 앞 ${i.title}` }), el('small', { textContent: `${T.len(p.d)} 떨어진 곳, ${p.year ? p.year + '년' : '촬영 연도 미상'}. ${[p.by, p.licence].filter(Boolean).join(', ')}` }));
     return i.id;
   }
   const roadview = i => el('a', { href: `https://map.kakao.com/link/roadview/${i.lat},${i.lon}`, target: '_blank', rel: 'noopener', textContent: '로드뷰로 실제 모습 보기' });
-  async function showPhoto(i, box) {
-    box.replaceChildren(el('small', { textContent: '사진을 찾는 중…' }), roadview(i));
-    const p = await photo(i).catch(() => undefined);
-    const note = p ? el('figure', {}, el('img', { src: p.url, alt: i.title + ' 근처 사진', loading: 'lazy' }),
-      el('figcaption', {}, `이 지점에서 약 ${T.len(p.d)} 떨어진 곳${p.year ? `, ${p.year}년 촬영` : ', 촬영 연도 미상'}. 지금과 다를 수 있습니다. `, el('a', { href: p.page, target: '_blank', rel: 'noopener', textContent: [p.by, p.licence].filter(Boolean).join(', ') || '출처' })))
-      : el('small', { textContent: p === null ? '이 근처에 공개된 거리 사진이 없습니다.' : '사진을 불러오지 못했습니다.' });
-    box.replaceChildren(note, roadview(i));
+  async function showPhoto(i, into) {
+    into.replaceChildren(el('small', { textContent: '사진을 찾는 중…' }), roadview(i));
+    const list = await photo(i).catch(() => undefined), none = text => el('small', { textContent: text });
+    if (!list?.length) return into.replaceChildren(none(list ? '이 근처에 공개된 사진이 없습니다.' : '사진을 불러오지 못했습니다.'), roadview(i));
+    const shown = list.map(p => {
+      const img = el('img', { alt: p.name ? p.name + ' 사진' : i.title + ' 근처 사진' });
+      const fig = el('figure', {}, img, el('figcaption', {}, `${p.name ? p.name + ', ' : ''}${T.len(p.d)} 떨어진 곳${p.year ? `, ${p.year}년` : ''}. `, el('a', { href: p.page, target: '_blank', rel: 'noopener', textContent: [p.by, p.licence].filter(Boolean).join(', ') || p.from + ' 사진 출처' })));
+      img.onerror = () => { fig.remove(); if (!row.children.length) row.replaceWith(none('사진을 불러오지 못했습니다.')); };
+      box.file(p.url).then(u => { img.src = u; });
+      return fig;
+    });
+    const row = el('div', { className: 'gallery' }, ...shown);
+    if (shown.length > 1) { row.tabIndex = 0; row.setAttribute('role', 'group'); row.setAttribute('aria-label', `사진 ${shown.length}장, 옆으로 넘기기`); }
+    into.replaceChildren(row, roadview(i));
   }
 
   // ── 그리기 ──
@@ -297,13 +327,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onT
     }
     await animate(me, turn, 6500, t => { const at = T.approach(stop, lead, t); map.jumpTo(place(c, at, 16.9 + .45 * t, toward(at, .06))); me.pos = at; });
   }
-  function overview(c) {
-    if (!map) return;
-    const b = new maplibregl.LngLatBounds();
-    c.route.pts.forEach(p => b.extend([p.lon, p.lat]));
-    map.stop(); ghost?.remove(); ring?.remove();
-    map.fitBounds(b, { padding: { top: 110, bottom: 50, left: 60, right: 60 }, pitch: 40, bearing: 0, duration: still.matches ? 0 : 1400 });
-  }
+  const overview = c => { ghost?.remove(); ring?.remove(); whole(c.route, 1400, 20); };
   async function brief() {
     if (!cur) return;
     stopTour();
@@ -343,15 +367,27 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onT
   }
   // 말이 끝나거나 이전·다음을 누르면 풀린다.
   const say = (me, text) => Promise.race([speech(text), new Promise(r => { me.go = r; })]);
-  // 메뉴판 크기가 정해진 뒤 경로 전체가 보이게 맞춘다. 아래쪽에는 말풍선 자리를 남긴다.
-  function fit(route) {
-    if (map) setTimeout(() => {
-      if (cur?.route !== route || cur.nav.live || tour) return;
-      map.resize();
-      const h = map.getContainer().clientHeight, pad = Math.min(50, h * .12), b = new maplibregl.LngLatBounds();
-      route.pts.forEach(p => b.extend([p.lon, p.lat]));
-      map.fitBounds(b, { padding: { left: innerWidth >= 800 ? 490 : h > 380 ? 75 : pad, right: h > 380 ? 75 : pad, top: h > 380 ? 80 : pad, bottom: h > 380 ? 125 : pad }, pitch: 0, bearing: 0, duration: 1000 });
-    }, 200);
+  // 경로 전체를 판에 가리지 않는 자리에 맞춘다. 화면이 작으면 여백을 줄여서라도 반드시 맞춘다.
+  function whole(route, ms = 1000, pitch = 0) {
+    if (!map) return;
+    map.stop();
+    map.resize();
+    cover();
+    const b = new maplibregl.LngLatBounds(), box = map.getContainer(), p = map.getPadding(), h = box.clientHeight - p.bottom, w = box.clientWidth - p.left;
+    route.pts.forEach(q => b.extend([q.lon, q.lat]));
+    map.fitBounds(b, { padding: { top: Math.min(84, h * .28), bottom: Math.min(70, h * .24), left: Math.min(70, w * .17), right: Math.min(70, w * .17) }, pitch, bearing: 0, duration: still.matches ? 0 : ms });
+  }
+  const fit = route => setTimeout(() => { if (cur?.route === route && !cur.nav.live && !tour) whole(route); }, 200);
+  // 작은 지도를 누르면 전체 경로를 보여 준다. 안내 중에는 잠시 뒤 내 위치로 돌아간다.
+  let back = 0;
+  function showWhole() {
+    if (!cur) return;
+    clearTimeout(back);
+    if (tour) tour.turn++;
+    ghost?.remove();
+    cur.nav.follow = false;
+    whole(cur.route, 900);
+    if (cur.nav.live && !tour) { const c = cur; back = setTimeout(() => { if (cur === c && !tour && c.nav.live && !c.nav.follow) $('follow').click(); }, 8000); }
   }
   function stopTour() { const on = tour; tour = null; on?.go?.(); ghost?.remove(); ring?.remove(); if (on) { map?.stop(); onTour(null); } if (on) window.speechSynthesis?.cancel(); $('tour').hidden = true; $('card').hidden = true; }
   const jump = d => { if (tour) { tour.at = Math.max(0, tour.at + d); tour.moved = true; tour.go?.(); } };
@@ -399,5 +435,5 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onT
   $('sightImg').onerror = () => { $('sight').hidden = true; };
   const items = () => cur?.items || [];
   const open = id => { const i = items().find(i => String(i.id) === String(id)); if (i) { stopTour(); look(i); card(i); } };
-  return { FOCUS: Object.keys(FOCUS), items, open, answer, rests: () => cur?.rests || [], restText, limit: along => cur ? T.limitAt(cur.limits, along) : null, fit, load, clear, brief, move, aheadText, stopTour };
+  return { FOCUS: Object.keys(FOCUS), items, open, answer, rests: () => cur?.rests || [], restText, showWhole, photoBox: box, limit: along => cur ? T.limitAt(cur.limits, along) : null, fit, load, clear, brief, move, aheadText, stopTour };
 }

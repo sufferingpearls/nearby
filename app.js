@@ -404,11 +404,28 @@
     box.hidden = !r;
     if (r) box.replaceChildren(part('done', 0, done), ...RouteMap.spans(Trip.items(), nav.mode, r.total).map(s => part('w' + s.level, s.from, s.to)), ...Trip.rests().filter(x => x.full).map(x => part('rest', x.along)), part('now', now));
   }
-  const drawStrip = () => strip($('strip'), nav?.along, nav?.live ? nav.along : 0);
+  // 오른쪽 위의 작은 전체 경로. 지금 위치(브리핑 중에는 설명하는 곳)를 점으로 찍는다.
+  let mini = null;
+  function drawMini(along) {
+    const r = nav?.route;
+    $('mini').hidden = !r;
+    if (!r) { mini = null; return; }
+    if (mini?.route !== r) {
+      const k = Math.cos(r.pts[0].lat * Math.PI / 180), step = Math.max(1, Math.floor(r.pts.length / 160)), pts = r.pts.filter((_, i) => i % step === 0 || i === r.pts.length - 1).map(p => [p.lon * k, -p.lat]);
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, z = 72 / (Math.max(w, h) || 1);
+      const at = (x, y) => [(x - x0) * z + 8 + (72 - w * z) / 2, (y - y0) * z + 8 + (72 - h * z) / 2];
+      mini = { route: r, at: p => at(p.lon * k, -p.lat) };
+      $('miniLine').setAttribute('points', pts.map(p => at(...p).map(n => n.toFixed(1)).join()).join(' '));
+      const end = mini.at(r.pts[r.pts.length - 1]); $('miniEnd').setAttribute('cx', end[0]); $('miniEnd').setAttribute('cy', end[1]);
+    }
+    const p = mini.at(Core.pointAt(r, along || 0)); $('miniNow').setAttribute('cx', p[0]); $('miniNow').setAttribute('cy', p[1]);
+  }
+  const drawStrip = () => { strip($('strip'), nav?.along, nav?.live ? nav.along : 0); drawMini(nav?.live ? nav.along : 0); };
   // 브리핑 중에는 건물을 또렷하게 세운다. along이 null이면 브리핑이 끝난 것.
   function onTour(along) {
     const on = along != null;
     document.body.classList.toggle('touring', on);
+    drawMini(on ? along : nav?.live ? nav.along : 0);
     if (on) { if (flat) setDim(false); strip($('tourStrip'), along, along); }
     if (ready && map.getLayer('solid')) map.setPaintProperty('solid', 'fill-extrusion-opacity', on ? .92 : nav ? .45 : .8);
   }
@@ -460,7 +477,8 @@
     drawRoute();
     $('go').hidden = live;
     Trip.load(mine);
-    tell(`${to.name}까지 ${mode === 'car' ? '차로' : '걸어서'} ${meters(mine.route.total)}, 약 ${mins(mine.route.duration)}입니다. ${live ? mine.route.steps[0].text + '.' : '출발 전 브리핑을 들어 보세요.'}`);
+    if (!live) show(''); // 같은 내용이 판에 있으니 말로만 알리고 지도를 가리지 않는다
+    (live ? tell : speak)(`${to.name}까지 ${mode === 'car' ? '차로' : '걸어서'} ${meters(mine.route.total)}, 약 ${mins(mine.route.duration)}입니다. ${live ? mine.route.steps[0].text + '.' : '출발 전 브리핑을 들어 보세요.'}`);
     navigator.wakeLock?.request('screen').then(w => { if (nav === mine) wake = w; else w.release(); }, () => {});
     if (live) return navMove();
     mine.follow = false;
@@ -609,7 +627,7 @@
     for (const x of list) speechSynthesis.speak(x);
     setTimeout(done, 4000 + text.length * 220);
   });
-  const Trip = TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), prefs: () => mine });
+  const Trip = TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), cover: () => cover(), prefs: () => mine });
   const Place = Here.HereUI({ tell, getJSON, overpass, loadAddress, meters, state: () => ({ me, dir: me?.dir, live: nav?.live, route: nav?.live ? nav.route : null, along: nav?.along || 0 }) });
   async function goLive() {
     if (!nav?.route || nav.live) return;
@@ -691,12 +709,22 @@
   dress();
   // 판이 지도를 덮는 만큼 지도의 중심을 밀어 올린다.
   const wide = matchMedia('(min-width:800px)');
-  const cover = new ResizeObserver(() => {
+  let padding = false;
+  function cover() {
     const h = document.querySelector('main').offsetHeight || $('card').offsetHeight;
     document.documentElement.style.setProperty('--sheet', wide.matches || !h ? '0px' : h + 10 + 'px');
-    map?.setPadding(wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom: Math.min(h, innerHeight * .68), left: 0, top: 0, right: 0 });
-  });
-  cover.observe(document.querySelector('main')); cover.observe($('card'));
+const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom: Math.min(h, innerHeight * .68), left: 0, top: 0, right: 0 }, was = map?.getPadding();
+    if (!map || (was.left === pad.left && was.bottom === pad.bottom)) return;
+    // 여백을 바꾸면 진행 중인 이동이 끊기므로 끝난 뒤에 맞춘다.
+    if (map.isMoving()) { if (!padding) { padding = true; map.once('moveend', () => { padding = false; setTimeout(cover); }); } return; }
+    map.setPadding(pad);
+    if (nav?.live && nav.follow && !flight) navMove();
+  }
+  const sized = new ResizeObserver(cover); sized.observe(document.querySelector('main')); sized.observe($('card'));
+  $('mini').onclick = () => Trip.showWhole();
+  const countPhotos = () => Trip.photoBox.count().then(n => { $('savedPhotos').textContent = `저장한 사진 ${n}장`; $('dropPhotos').hidden = !n; });
+  $('about').addEventListener('toggle', countPhotos);
+  $('dropPhotos').onclick = () => Trip.photoBox.clear().then(countPhotos);
   $('forget').onclick = () => { $('tripTo').value = ''; mine.recent = []; mine.trouble = []; keep(); drawMine(); };
   $('sound').onclick = () => { sound = !sound; $('sound').ariaPressed = String(sound); $('sound').textContent = sound ? '소리 켬' : '소리 끔'; if (!sound) window.speechSynthesis?.cancel(); };
 
