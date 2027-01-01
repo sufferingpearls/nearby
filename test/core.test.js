@@ -105,4 +105,8 @@ assert.equal(C.command('안성휴게소까지 가자').type, 'find');
   assert.equal(C.openTrip('#to=37.5,127,' + '가'.repeat(99)).to.name.length, 40);
   for (const s of ['경로 공유해 줘', '이 길 친구한테 보내줘', '공유해 줘']) assert.equal(C.command(s).type, 'share', s);
 }
+{ // 지금 도로 이름
+  const C = require('../core.js'), r = { roads: [{ at: 0, name: '청파로' }, { at: 1000, name: '' }, { at: 1100, name: '한강대로' }] };
+  assert.deepEqual([0, 999, 1050, 1100, 9999].map(d => C.roadAt(r, d)), ['청파로', '청파로', '', '한강대로', '한강대로']);
+}
 console.log('ok');

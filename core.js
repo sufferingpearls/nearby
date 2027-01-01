@@ -196,16 +196,19 @@
     if (json.code !== 'Ok' || !r || r.geometry.coordinates.length < 2) throw new Error('경로 없음');
     const pts = r.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })), cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distance(pts[i - 1], pts[i]));
-    const total = cum[cum.length - 1], steps = [], duration = r.duration || total / 1.1;
+    const total = cum[cum.length - 1], steps = [], roads = [], duration = r.duration || total / 1.1;
     let at = 0;
     for (const s of r.legs[0].steps) {
+      if ((roads[roads.length - 1]?.name ?? null) !== (s.name || '')) roads.push({ at, name: s.name || '' });
       // 길 이름만 바뀌거나 그대로 직진하는 곳은 안내하지 않는다.
       if (s.maneuver.modifier === 'straight' && /^(new name|continue|turn|notification)$/.test(s.maneuver.type)) { at += s.distance; continue; }
       steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s), say: stepSay(s), type: s.maneuver.type, modifier: s.maneuver.modifier, road: s.name || '', dest: signpost(s), exit: (s.exits || '').split(/[;,]/)[0], fork: s.intersections?.[0] });
       at += s.distance;
     }
-    return { pts, cum, total, steps, duration, via: via(r.legs[0].steps) };
+    return { pts, cum, total, steps, roads, duration, via: via(r.legs[0].steps) };
   }
+  // 경로의 그 지점이 속한 도로 이름. 이름이 등록되지 않은 길이면 빈 글자.
+  const roadAt = (route, d) => { let name = ''; for (const r of route.roads || []) { if (r.at > d) break; name = r.name; } return name; };
   function pointAt(route, d) {
     const { pts, cum, total } = route, x = Math.max(0, Math.min(d, total));
     let i = 1;
@@ -366,6 +369,6 @@
     const to = p(q.get('to')), from = p(q.get('from'));
     return to && !(q.has('from') && !from) ? { to, from, mode: q.get('by') === 'walk' ? 'walk' : 'car' } : null;
   }
-  const api = { packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { roadAt, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

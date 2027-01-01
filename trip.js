@@ -333,7 +333,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, cov
     stopTour();
     const c = cur, me = tour = { at: 0, go: null, turn: 0, pos: null };
     c.nav.follow = false;
-    $('tourStop').textContent = c.nav.live ? '브리핑 끝' : '건너뛰고 출발';
+    $('tourStop').textContent = c.nav.live ? '브리핑 끝' : '안내 시작';
     if (map) ghost ||= marker('ghost');
     const head = (title, text) => { $('card').hidden = false; $('tour').hidden = false; $('cardBody').replaceChildren(el('div', { className: 'head' }, el('div', {}, el('b', { textContent: title }), el('small', { textContent: text[0] }))), el('p', { textContent: text[1] })); };
     onTour(0);

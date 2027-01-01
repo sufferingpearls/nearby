@@ -56,6 +56,8 @@
   const DAY = { land: '#e9ecf0', water: '#bccbdc', park: '#dbe5dd', use: '#e2e6eb', block: '#f3f5f8', edge: '#cdd3db', major: '#ffffff', minor: '#fafbfc', text: '#2a303a', halo: '#f6f7f9', solid: '#f7f8fa' };
   const NIGHT = { land: '#11141a', water: '#0a1a2c', park: '#141d1a', use: '#151920', block: '#1a1f27', edge: '#0c0f14', major: '#3b4451', minor: '#272e38', text: '#c3cad6', halo: '#0c0f14', solid: '#232a35' };
   const night = () => { const t = document.documentElement.style.colorScheme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+  // 운전 중에도 읽히게 도로명과 지명 글자를 키운다.
+  const SIZES = [[/^highway-name-major/, [12, 13, 15, 16, 17, 20]], [/^highway-name-minor/, [15, 13, 18, 17]], [/^label_(other|village)/, [9, 12, 14, 15, 17, 18]], [/^label_town/, [7, 13, 12, 17]]];
   function repaint() {
     if (!map?.getStyle()) return;
     const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (e) { console.warn(id, e.message); } }, c = night() ? NIGHT : DAY;
@@ -72,7 +74,7 @@
       else if (type === 'fill' && source !== 'areas') set(id, 'fill-color', c.use);
       else if (type === 'line' && /^(road|bridge|tunnel|aeroway)/.test(id)) set(id, 'line-color', /casing/.test(id) ? c.edge : /rail/.test(id) ? c.edge : /motorway|trunk|primary/.test(id) ? c.major : c.minor);
       else if (type === 'line' && /^boundary/.test(id)) set(id, 'line-color', c.edge);
-      else if (type === 'symbol' && !/shield/.test(id)) { set(id, 'text-color', c.text); set(id, 'text-halo-color', c.halo); set(id, 'text-halo-width', 1.4); }
+      else if (type === 'symbol' && !/shield/.test(id)) { set(id, 'text-color', c.text); set(id, 'text-halo-color', c.halo); set(id, 'text-halo-width', 1.6); const size = SIZES.find(x => x[0].test(id)); if (size) map.setLayoutProperty(id, 'text-size', ['interpolate', ['linear'], ['zoom'], ...size[1]]); }
     }
     if (map.getLayer('solid')) set('solid', 'fill-extrusion-color', c.solid);
     map.setSky(night() ? { 'sky-color': '#05070b', 'horizon-color': '#1a2230', 'sky-horizon-blend': .7, 'atmosphere-blend': 0 } : { 'sky-color': '#a9c3e6', 'horizon-color': '#eef2f7', 'sky-horizon-blend': .8, 'atmosphere-blend': 0 });
@@ -358,12 +360,17 @@
   }
   function label() {
     const n = $('briefList').querySelectorAll('details').length, wait = !$('status').hidden && $('status').textContent;
-    const text = opened() ? '접기' : nav ? (nav.live ? '자세히' : n ? `주의할 곳 ${n}곳 보기` : '경로 자세히 보기')
+    const text = opened() ? '지도 보기' : nav ? (nav.live ? (nav.route && Core.roadAt(nav.route, nav.along)) || '남은 길 자세히' : n ? `주의할 곳 ${n}곳 보기` : '경로 자세히 보기')
       : document.body.dataset.tab === 'near' && !$('retry').hidden ? '주변 정보를 받지 못했습니다. 눌러서 다시 받기'
-      : document.body.dataset.tab === 'near' ? ($('recs').children.length && !$('recBox').hidden ? `${$('place').textContent} 추천 ${$('recs').children.length}곳` : wait || '메뉴') : '경로 입력, 주변 추천, 설정';
+      : document.body.dataset.tab === 'near' ? ($('recs').children.length && !$('recBox').hidden ? `${$('place').textContent} 추천 ${$('recs').children.length}곳` : wait || '메뉴') : '출발지 입력, 주변 추천, 설정';
     if ($('moreText').textContent !== text) $('moreText').textContent = text;
   }
-  $('more').onclick = () => { if (!opened() && !nav && document.body.dataset.tab === 'near' && !$('retry').hidden) return $('retry').click(); sheet(!opened()); };
+  $('more').onclick = () => { if (Date.now() - slid < 400) return; if (!opened() && !nav && document.body.dataset.tab === 'near' && !$('retry').hidden) return $('retry').click(); sheet(!opened()); };
+  // 손잡이를 위로 밀면 펴지고 아래로 밀면 접힌다.
+  let grab = null;
+  $('more').addEventListener('pointerdown', e => { grab = e.clientY; $('more').setPointerCapture(e.pointerId); });
+  let slid = 0;
+  $('more').addEventListener('pointerup', e => { const d = grab === null ? 0 : e.clientY - grab; grab = null; if (Math.abs(d) > 24) { slid = Date.now(); sheet(d < 0); } });
   new MutationObserver(label).observe(document.querySelector('main'), { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
   $('toNear').onclick = () => setTab('near');
   $('toTrip').onclick = () => setTab('trip');
@@ -374,7 +381,8 @@
     drawSpeed();
     $('go').hidden = name !== 'plan';
     $('follow').hidden = name !== 'live' || !map;
-    $('stop').textContent = name === 'plan' ? '처음으로' : '안내 끝';
+    $('stop').hidden = name !== 'live';
+    $('go').textContent = name === 'plan' && nav?.along > 50 ? '이어서 안내' : '안내 시작';
     $('swap').hidden = name !== 'plan';
     $('again').hidden = !name;
     $('again').textContent = name === 'plan' ? '다른 길' : '경로 재설정';
@@ -530,6 +538,7 @@
       return tell(`${name} 근처에 도착했습니다.`);
     }
     if (!flight) showStep(pr.along);
+    label();
     const lead = nav.mode === 'car' ? Math.max(120, Math.min(400, me.speed * 10)) * (mine.beginner ? 1.6 : 1) : 40;
     const s = route.steps[pr.next];
     if (s.at - pr.along < lead && nav.spoken !== pr.next) { nav.spoken = pr.next; if (pr.next < route.steps.length - 1) tell(`${meters(s.at - pr.along)} 앞에서 ${s.say}`, true); }
@@ -672,7 +681,46 @@
   $('again').onclick = () => reset();
   $('preview').onclick = preview;
   $('follow').onclick = () => { if (nav && !nav.live) return goLive(); if (nav) { Trip.stopTour(); stopPreview(); nav.follow = true; navMove(); } };
-  $('stop').onclick = () => { const live = nav?.live; stopNav(); $('tripFound').hidden = true; if (live) tell('안내를 마쳤습니다.'); };
+  // 안내를 끝내도 경로는 남겨 둔다. 잘못 눌렀거나 쉬었다 갈 때 바로 이어 갈 수 있다.
+  function pause() {
+    if (!nav?.live) return;
+    if (!nav.route) return stopNav();
+    Trip.stopTour(); stopPreview(); closeChoices();
+    Object.assign(nav, { live: false, follow: false });
+    const { to, mode, route, along } = nav;
+    stage('plan');
+    $('turn').replaceChildren(); $('guideNext').textContent = ''; $('lanes').replaceChildren(); $('restNext').textContent = ''; $('sight').hidden = true;
+    $('guideStep').textContent = `${to.name}까지`;
+    $('guideLeft').textContent = `${along > 50 ? '남은 길 ' : mode === 'car' ? '차로 ' : '걸어서 '}${meters(route.total - along)}, 약 ${mins(route.duration * (1 - along / route.total))}`;
+    drawRoute();
+    Trip.fit(route);
+    tell('안내를 마쳤습니다.');
+  }
+  $('stop').onclick = pause;
+  // 뒤로: 지금 열린 것 하나만 닫는다. 화면의 ‹ 단추와 휴대폰의 뒤로 가기가 같은 일을 한다.
+  const place = () => !$('shareBox').hidden ? 'share' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
+  function goBack() {
+    const at = place();
+    if (at === 'share') $('shareBox').hidden = true;
+    else if (at === 'card') $('cardClose').click();
+    else if (at === 'sheet') sheet(false);
+    else if (at === 'live') pause();
+    else if (at === 'plan') { stopNav(); if (me) map?.easeTo({ center: [me.lon, me.lat], zoom: 16, pitch: 50 }); $('tripFound').hidden = true; show(''); window.speechSynthesis?.cancel(); }
+    else if (at === 'near') setTab('trip');
+  }
+  $('back').onclick = goBack;
+  history.replaceState(null, '', location.href);
+  const settle = () => {
+    const at = place();
+    $('back').hidden = !at || (at === 'live');
+    // 첫 화면이 아닐 때만 기록을 하나 쌓아 둔다. 그래야 뒤로 가기가 앱을 닫지 않고 한 단계만 돌아간다.
+    if (at && !history.state?.inside) history.pushState({ inside: true }, '');
+    else if (!at && history.state?.inside) history.back();
+  };
+  addEventListener('popstate', () => { if (place()) { goBack(); settle(); } });
+  const watcher = new MutationObserver(settle);
+  watcher.observe(document.body, { attributes: true, attributeFilter: ['data-nav', 'data-sheet', 'data-tab'] });
+  for (const id of ['card', 'shareBox']) watcher.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   const here = () => sel.place || { lat: sel.lat, lon: sel.lon, name: $('place').textContent };
   // 경로 공유: 내 현재 위치는 넣지 않는다. 집·회사가 들어가면 한 번 더 눌러야 보낸다.
   // 공유 창이 안 열리는 브라우저도 있어서, 링크와 복사 단추가 있는 판을 늘 함께 띄운다.
@@ -801,7 +849,7 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
       mine.volume = LOUD[n]; keep();
       return tell(n === i ? (c.by < 0 ? '가장 작은 소리입니다.' : '가장 큰 소리입니다.') : c.by < 0 ? '소리를 줄였습니다.' : '소리를 키웠습니다.');
     }
-    if (c.type === 'stop') { const was = nav; stopNav(); return tell(was ? '안내를 마쳤습니다.' : '진행 중인 안내가 없습니다.'); }
+    if (c.type === 'stop') { if (nav?.live) return pause(); const was = nav; stopNav(); return tell(was ? '첫 화면으로 돌아왔습니다.' : '진행 중인 안내가 없습니다.'); }
     if (c.type === 'trip') return plan(c.from, c.to, c.walk ? 'walk' : 'car', c.brief).then(ok => { if (ok && c.brief) Trip.brief(); });
     if (c.type === 'skip') return nav?.route ? (nav.live ? Trip.stopTour() : goLive()) : tell('먼저 갈 곳을 말해 주세요.');
     if (c.type === 'brief') return nav?.route ? Trip.brief() : tell('먼저 어디에서 어디까지 가는지 말해 주세요.');
