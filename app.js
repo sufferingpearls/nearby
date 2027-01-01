@@ -300,11 +300,11 @@
   // 나에게 맞춘 설정과 기록. 이 기기의 브라우저에만 둔다.
   const BASE = ['집', '회사'];
   const LOUD = [.15, .3, .5, .75, 1];
-  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5, skip: false, places: {}, theme: '' });
+  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5, skip: false, sayTown: true, places: {}, theme: '' });
   let mine = fresh();
   try {
     const s = JSON.parse(localStorage.getItem(MINE) || '{}'), spots = a => (Array.isArray(a) ? a : []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon));
-    mine = { beginner: s.beginner === true, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5, skip: s.skip === true, theme: ['light', 'dark'].includes(s.theme) ? s.theme : '', places: Object.fromEntries(BASE.flatMap(n => spots([s.places?.[n]]).map(p => [n, { name: n, lat: p.lat, lon: p.lon, at: String(p.at || '') }]))) };
+    mine = { beginner: s.beginner === true, sayTown: s.sayTown !== false, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5, skip: s.skip === true, theme: ['light', 'dark'].includes(s.theme) ? s.theme : '', places: Object.fromEntries(BASE.flatMap(n => spots([s.places?.[n]]).map(p => [n, { name: n, lat: p.lat, lon: p.lon, at: String(p.at || '') }]))) };
   } catch {}
   const keep = () => { try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch {} };
   function remember(p) {
@@ -320,7 +320,7 @@
     for (const f of document.querySelectorAll('.spot')) { const p = mine.places[f.dataset.name]; f.querySelector('small').textContent = p ? p.at || '등록됨' : '아직 없음'; f.querySelector('.drop').hidden = !p; }
     $('recent').hidden = false;
     $('recent').replaceChildren(...BASE.map(n => el('button', { type: 'button', className: mine.places[n] ? 'base' : 'base none', textContent: mine.places[n] ? n : n + ' 등록', onclick: () => goBase(n) })), ...mine.recent.map(r => el('button', { type: 'button', textContent: r.name, onclick: () => startNav(r, { mode: new FormData($('tripForm')).get('mode'), live: mine.skip }) })));
-    $('focus').replaceChildren(chip('초보 운전', mine.beginner, () => { mine.beginner = !mine.beginner; keep(); drawMine(); }), chip('브리핑 없이 바로 안내', mine.skip, () => { mine.skip = !mine.skip; keep(); drawMine(); }), ...Trip.FOCUS.map(f => chip(f, mine.focus.includes(f), () => { mine.focus = mine.focus.includes(f) ? mine.focus.filter(x => x !== f) : [...mine.focus, f]; keep(); drawMine(); })));
+    $('focus').replaceChildren(chip('초보 운전', mine.beginner, () => { mine.beginner = !mine.beginner; keep(); drawMine(); }), chip('브리핑 없이 바로 안내', mine.skip, () => { mine.skip = !mine.skip; keep(); drawMine(); }), chip('동네 이름 말하기', mine.sayTown, () => { mine.sayTown = !mine.sayTown; news = null; keep(); drawMine(); }), ...Trip.FOCUS.map(f => chip(f, mine.focus.includes(f), () => { mine.focus = mine.focus.includes(f) ? mine.focus.filter(x => x !== f) : [...mine.focus, f]; keep(); drawMine(); })));
     $('mineNow').textContent = [mine.beginner && '초보 운전', mine.skip && '바로 안내', ...mine.focus].filter(Boolean).join(', ') || '고르면 먼저 알려 드립니다';
     $('forget').textContent = `내 기록 지우기 (목적지 ${mine.recent.length}, 벗어난 곳 ${mine.trouble.length})`;
   }
@@ -369,8 +369,23 @@
     const at = { lat: me.lat, lon: me.lon };
     try {
       const j = await getJSON(`${NOMINATIM}?format=jsonv2&zoom=16&accept-language=ko&lat=${at.lat.toFixed(4)}&lon=${at.lon.toFixed(4)}`, {}, 10000, new AbortController().signal);
-      town = at; showTown(Core.townOf(j.address));
+      const first = !town, name = Core.townOf(j.address);
+      town = at; showTown(name);
+      // 출발한 동네는 말하지 않고, 경계를 오가며 같은 이름을 되풀이하지 않는다.
+      if (name && name !== lastTown) { if (!first && !(Date.now() - said.get(name) < 300000)) news = { name, from: lastTown, at: Date.now() }; lastTown = name; if (first) said.set(name, Date.now()); }
     } catch { townAsk = Date.now() + 60000; }
+  }
+  // 동네가 바뀌면 말로 알린다. 회전이 가깝거나 다른 말을 하는 중이면 기다리고, 늦어지면 그냥 넘긴다.
+  let news = null, lastTown = '';
+  const said = new Map();
+  function sayTown(ahead) {
+    if (!news) return;
+    if (!mine.sayTown || Date.now() - news.at > 30000) { news = null; return; }
+    const s = window.speechSynthesis;
+    if (ahead < Math.max(250, (me?.speed || 0) * 18) || s?.speaking || s?.pending || $('mic').ariaPressed === 'true' || document.body.classList.contains('touring')) return;
+    const [big, small] = news.name.split(' ');
+    speak(`이제 ${small && news.from.split(' ')[0] === big ? small : news.name}입니다.`, true);
+    said.set(news.name, Date.now()); news = null;
   }
   const showTown = name => { if ($('town').textContent !== name) $('town').textContent = name; const hide = !name || !nav?.live || opened(); if ($('town').hidden !== hide) $('town').hidden = hide; }; // 달라질 때만 바꾼다(판을 감시하는 label과 서로 부르지 않게)
   function label() {
@@ -398,7 +413,7 @@
     $('go').hidden = name !== 'plan';
     $('follow').hidden = name !== 'live' || !map;
     $('stop').hidden = name !== 'live';
-    if (name !== 'live') { town = null; $('town').textContent = ''; }
+    if (name !== 'live') { town = news = null; lastTown = ''; said.clear(); $('town').textContent = ''; }
     $('go').textContent = name === 'plan' && nav?.along > 50 ? '이어서 안내' : '안내 시작';
     $('swap').hidden = name !== 'plan';
     $('again').hidden = !name;
@@ -560,6 +575,7 @@
     const lead = nav.mode === 'car' ? Math.max(120, Math.min(400, me.speed * 10)) * (mine.beginner ? 1.6 : 1) : 40;
     const s = route.steps[pr.next];
     if (s.at - pr.along < lead && nav.spoken !== pr.next) { nav.spoken = pr.next; if (pr.next < route.steps.length - 1) tell(`${meters(s.at - pr.along)} 앞에서 ${s.say}`, true); }
+    sayTown(s.at - pr.along);
     Trip.move(pr.along, me.speed);
     drawRoute();
     const view = camera(me, pr.along, { duration: 900 });
