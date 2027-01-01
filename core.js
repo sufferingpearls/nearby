@@ -296,6 +296,7 @@
     // 가는 중에 길이나 목적지를 바꾼다
     const turn = text.match(/(?:목적지|도착지)(?:를|을|는)?\s*(.+?)\s*(?:으로|로)?\s*(?:바꿔|변경|바꾸|바꿀|수정)/);
     if (turn) return { type: 'trip', from: '', to: turn[1].replace(/(으로|로)$/, '').trim(), brief: false };
+    if (/전체\s?(경로|길|구간)|(경로|길)\s?전체/.test(text)) return { type: 'whole' };
     if (/(경로|길|목적지|도착\s?시간|여기|이거).*(공유|보내\s?줘)|^공유/.test(text)) return { type: 'share' };
     if (/재\s?(탐색|설정)|(경로|길).*(다시\s?(찾|검색|잡|짜)|바꿔|바꾸|변경|새로)|다시\s?(탐색|검색)|(다른|딴)\s?(길|경로)|우회/.test(text)) return { type: 'reroute', other: /다른|딴|우회/.test(text) };
     if (/거기|그리로|그쪽으로/.test(text) && /가|안내/.test(text)) return { type: 'there' };
@@ -333,6 +334,8 @@
     if (/추천|뭐|할\s?만/.test(q)) return { type: 'recommend' };
     return { type: 'find', q, go };
   }
+  // '맛집', '카페'처럼 종류를 말한 것인가. 아니면 가려는 곳의 이름으로 본다.
+  const isKind = q => !!interest(q.trim()) || /(맛집|카페|식당|술집|놀거리|볼거리|놀\s?곳|갈\s?만한\s?곳)$/.test(q.trim());
   function find(places, from, q) {
     const words = [...new Set([q, q.replace(/(으로|까지|을|를|로|에|이|가)$/, ''), ...q.split(' ')])].filter(w => w.length > 1 || interest(w));
     for (const w of words) {
@@ -375,6 +378,6 @@
     const to = p(q.get('to')), from = p(q.get('from'));
     return to && !(q.has('from') && !from) ? { to, from, mode: q.get('by') === 'walk' ? 'walk' : 'car' } : null;
   }
-  const api = { roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { isKind, roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

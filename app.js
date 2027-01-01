@@ -291,7 +291,14 @@
   function onPositionError(e) {
     if (e.code === 1) { navigator.geolocation.clearWatch(watching); watching = null; }
     if (me) return; // 이미 위치를 아는 상태의 일시적 오류
-    if (nav) { stopNav(); tell('현재 위치를 몰라 안내를 시작하지 못했습니다.'); }
+    if (nav) { // 목적지는 그대로 두고 출발지만 묻는다
+      const { to, mode } = nav;
+      stopNav(); setTab('trip'); sheet(true);
+      $('tripTo').value = to.name; $('tripFrom').value = '';
+      document.querySelector(`#tripForm [value=${mode}]`).checked = true;
+      $('tripFrom').focus();
+      tell('현재 위치를 알 수 없습니다. 출발지를 적어 주세요.');
+    }
     say(e.code === 1
       ? '위치 권한이 꺼져 있습니다. 브라우저의 사이트 설정에서 위치를 허용한 뒤 다시 누르거나, 지도에서 원하는 곳을 누르세요.'
       : '위치를 찾지 못했습니다. 기기의 위치 기능을 확인하거나, 지도에서 원하는 곳을 누르세요.');
@@ -393,7 +400,7 @@
     const n = $('briefList').querySelectorAll('details').length, wait = !$('status').hidden && $('status').textContent;
     const text = opened() ? '지도 보기' : nav ? (nav.live ? (nav.route && Core.roadAt(nav.route, nav.along)) || '남은 길 자세히' : n ? `주의할 곳 ${n}곳 보기` : '경로 자세히 보기')
       : document.body.dataset.tab === 'near' && !$('retry').hidden ? '주변 정보를 받지 못했습니다. 눌러서 다시 받기'
-      : document.body.dataset.tab === 'near' ? ($('recs').children.length && !$('recBox').hidden ? `${$('place').textContent} 추천 ${$('recs').children.length}곳` : wait || '메뉴') : '출발지 입력, 주변 추천, 설정';
+      : document.body.dataset.tab === 'near' ? ($('recs').children.length && !$('recBox').hidden ? `${$('place').textContent} 추천 ${$('recs').children.length}곳` : wait || '메뉴') : '출발지 바꾸기, 주변 추천, 설정';
     if ($('moreText').textContent !== text) $('moreText').textContent = text;
   }
   $('more').onclick = () => { if (Date.now() - slid < 400) return; if (!opened() && !nav && document.body.dataset.tab === 'near' && !$('retry').hidden) return $('retry').click(); sheet(!opened()); };
@@ -407,6 +414,7 @@
   $('toTrip').onclick = () => setTab('trip');
   // plan: 출발 전 살펴보기, live: 안내 중. 단계에 맞는 단추만 보인다.
   function stage(name) {
+    document.body.classList.remove('whole');
     $('shareBox').hidden = true;
     document.body.dataset.nav = name;
     drawSpeed();
@@ -702,10 +710,10 @@
     note('장소를 찾는 중…');
     try {
       const from = fromText ? await geocode(fromText) : null;
-      if (fromText) await new Promise(r => setTimeout(r, 1100)); // 주소 서버는 1초에 한 번만
-      const to = await geocode(toText), lost = fromText && !from ? fromText : !to && toText;
+      if (fromText && !known) await new Promise(r => setTimeout(r, 1100)); // 주소 서버는 1초에 한 번만
+      const to = known || await geocode(toText), lost = fromText && !from ? fromText : !to && toText;
       if (lost) { note(''); tell(`‘${lost}’ 위치를 찾지 못했습니다. 지역 이름이나 주소를 함께 넣어 보세요.`); return false; }
-      const brief = p => p.full.split(', ').slice(1).filter(x => !/^\d{5}$|^대한민국$/.test(x)).reverse().slice(0, 4).join(' ');
+      const brief = p => !p.full ? '저장된 위치' : p.full.split(', ').slice(1).filter(x => !/^\d{5}$|^대한민국$/.test(x)).reverse().slice(0, 4).join(' ');
       note(`출발 ${from ? `${fromText} (${brief(from)})` : '내 위치'}, 도착 ${toText} (${brief(to)})`);
       await startNav(to, { mode, from, live });
       return !!nav?.route;
@@ -732,10 +740,11 @@
   }
   $('stop').onclick = pause;
   // 뒤로: 지금 열린 것 하나만 닫는다. 화면의 ‹ 단추와 휴대폰의 뒤로 가기가 같은 일을 한다.
-  const place = () => !$('shareBox').hidden ? 'share' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
+  const place = () => document.body.classList.contains('whole') ? 'whole' : !$('shareBox').hidden ? 'share' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
   function goBack() {
     const at = place();
-    if (at === 'share') $('shareBox').hidden = true;
+    if (at === 'whole') { document.body.classList.remove('whole'); if (nav?.route) Trip.fit(nav.route); }
+    else if (at === 'share') $('shareBox').hidden = true;
     else if (at === 'card') $('cardClose').click();
     else if (at === 'sheet') sheet(false);
     else if (at === 'live') pause();
@@ -753,7 +762,7 @@
   };
   addEventListener('popstate', () => { if (place()) { goBack(); settle(); } });
   const watcher = new MutationObserver(settle);
-  watcher.observe(document.body, { attributes: true, attributeFilter: ['data-nav', 'data-sheet', 'data-tab'] });
+  watcher.observe(document.body, { attributes: true, attributeFilter: ['data-nav', 'data-sheet', 'data-tab', 'class'] });
   for (const id of ['card', 'shareBox']) watcher.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   const here = () => sel.place || { lat: sel.lat, lon: sel.lon, name: $('place').textContent };
   // 경로 공유: 내 현재 위치는 넣지 않는다. 집·회사가 들어가면 한 번 더 눌러야 보낸다.
@@ -842,7 +851,14 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     if (nav?.live && nav.follow && !flight) navMove();
   }
   const sized = new ResizeObserver(cover); sized.observe(document.querySelector('main')); sized.observe($('card'));
-  $('mini').onclick = () => Trip.showWhole();
+  // 전체 경로: 계획할 때는 판을 작게 접고 지도를 크게, 안내 중에는 회전 안내를 남긴 채 잠시만 보여 준다.
+  function wholeView() {
+    if (!nav?.route) return tell('먼저 목적지를 정해 주세요.');
+    const plan = !nav.live && !document.body.classList.contains('touring');
+    if (plan) { sheet(false); document.body.classList.add('whole'); }
+    Trip.showWhole();
+  }
+  $('mini').onclick = wholeView;
   const countPhotos = () => Trip.photoBox.count().then(n => { $('savedPhotos').textContent = `저장한 사진 ${n}장`; $('dropPhotos').hidden = !n; });
   $('about').addEventListener('toggle', countPhotos);
   $('dropPhotos').onclick = () => Trip.photoBox.clear().then(countPhotos);
@@ -869,12 +885,13 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     if (c.type === 'mark') return markHere(c.name);
     if (c.type === 'ask' && c.about === 'rest' && !(nav?.route && nav.mode === 'car')) return Place.find('휴게소');
     if (c.type === 'share') return share();
+    if (c.type === 'whole') return wholeView();
     if (c.type === 'reroute') return reset(c.other);
     if (c.type === 'pick' && nav?.choices) return choose(c.n);
     if (c.type === 'story') return Place.story();
     if (c.type === 'topic') return Place.topic(c.name);
     if (c.type === 'there') { const p = Place.spot() || sel?.place; return p ? startNav(p, { mode: nav?.mode || 'car' }) : tell('어느 곳인지 먼저 말해 주세요.'); }
-    if (c.type === 'find' && me && nav && Here.facility(text)) return Place.find(Here.facility(text));
+    if (c.type === 'find' && me && (nav || !Core.isKind(c.q)) && Here.facility(text)) return Place.find(Here.facility(text));
     if (c.type === 'ask' && c.about === 'limit') { const l = limitNow(); return tell(l ? `지금 구간 제한속도는 ${l}킬로미터입니다.` : '지금 구간의 제한속도는 확인되지 않았습니다. 표지판을 봐 주세요.'); }
     if (c.type === 'ask' && c.about === 'speed') return tell(me?.known && Date.now() - me.t < 8000 ? `지금 시속 ${Math.round(me.speed * 3.6)}킬로미터입니다.` : '지금은 위치 신호가 약해 속도를 알 수 없습니다.');
     if (c.type === 'ask') return tell(nav?.route ? Trip.answer(c.about, nav.along) : '먼저 갈 곳을 말해 주세요. 경로를 준비한 뒤에 답할 수 있습니다.');
@@ -905,6 +922,12 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     if (c.type === 'recommend') return tell(lastRecs.length ? lastRecs.slice(0, 3).map((r, i) => `${i + 1}번, ${r.p.name}. ${r.todo}.`).join(' ') + ' 번호를 말하면 안내합니다.' : '먼저 내 위치를 찾거나 지도를 눌러 주세요.');
     if (c.type === 'pick') return lastRecs[c.n] ? ride(lastRecs[c.n].p) : tell('그 번호의 추천이 없습니다.');
     if (c.type === 'go') return sel?.place || lastRecs[0] ? ride(sel?.place || lastRecs[0].p) : tell('어디로 갈지 말해 주세요.');
+    // 첫 화면에서 이름만 말하거나 적으면 목적지다. 바로 경로를 살펴본다.
+    if (c.type === 'find' && !nav && !c.go && !c.carplay && document.body.dataset.tab === 'trip' && !Core.isKind(c.q) && !Here.facility(text) && !/근처|주변/.test(text)) {
+      const mode = c.walk ? 'walk' : new FormData($('tripForm')).get('mode'), same = places.filter(p => p.name === c.q).sort((a, b) => Core.distance(from, a) - Core.distance(from, b))[0];
+      if (same) return startNav(same, { mode, live: mine.skip });
+      return plan('', c.q.replace(/(까지|으로)$/, ''), mode).then(() => {});
+    }
     if (c.type === 'find') {
       const p = Core.find(places, from, c.q);
       return p ? offer(p, c.go) : plan('', c.q.replace(/(까지|으로)$/, ''), c.walk ? 'walk' : 'car'); // 주변에 없으면 전국 주소에서 찾아 경로를 살펴본다
@@ -914,7 +937,7 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let hearing = null;
   $('mic').onclick = () => {
-    if (!Recognition) return tell('이 브라우저는 음성 인식을 지원하지 않습니다. 옆 칸에 글로 입력해 주세요.');
+    if (!Recognition) return tell('이 브라우저는 음성 인식을 지원하지 않습니다. 목적지를 글로 적어 주세요.');
     if (hearing) return hearing.stop();
     window.speechSynthesis?.cancel(); // 안내 음성을 알아듣지 않게
     const r = hearing = Object.assign(new Recognition(), { lang: 'ko-KR', interimResults: true });
@@ -931,7 +954,9 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     $('mic').ariaPressed = 'true'; $('mic').textContent = '듣는 중';
     try { r.start(); } catch { hearing = null; $('mic').ariaPressed = 'false'; $('mic').textContent = '말하기'; }
   };
-  $('askForm').onsubmit = e => { e.preventDefault(); const t = $('ask').value.trim(); $('ask').value = ''; if (t) obey(t); };
+  const typed = () => { const on = !!$('ask').value.trim() && !hearing; $('askGo').hidden = !on; $('mic').hidden = on; };
+  $('ask').oninput = typed;
+  $('askForm').onsubmit = e => { e.preventDefault(); const t = $('ask').value.trim(); $('ask').value = ''; typed(); $('ask').blur(); if (t) obey(t); };
 
   function locate() {
     if (!window.isSecureContext || !navigator.geolocation) return stopNav(), say('이 주소에서는 위치를 쓸 수 없습니다. https 주소로 열거나, 지도에서 원하는 곳을 누르세요.');

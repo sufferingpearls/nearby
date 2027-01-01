@@ -20,7 +20,7 @@ button,select{cursor:pointer}select{font-size:16px;padding:0 10px}input:not([typ
 .row>a{display:inline-flex;align-items:center;text-decoration:none}
 button:active{scale:.98}
 :is(button,select,input,a,summary):focus-visible{outline:3px solid var(--route);outline-offset:2px}
-button[aria-pressed=true],#go,#mic,#tripForm>button,#act button{background:var(--ink);color:var(--bg);font-weight:700}
+button[aria-pressed=true],#go,#mic,#askGo,#tripForm>button,#act button{background:var(--ink);color:var(--bg);font-weight:700}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 /* 지도와 그 위 */
 #map{z-index:0;height:100%;color:var(--ink)}
@@ -29,7 +29,7 @@ button[aria-pressed=true],#go,#mic,#tripForm>button,#act button{background:var(-
 #back{justify-self:start;width:50px;height:50px;padding:12px;border-radius:50%}:is(#back,#cardClose) svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}#cardClose{width:46px;padding:12px}.touring #cardClose{display:none}
 #tools,#speed,#back,#reply,#card,main{z-index:1;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);box-shadow:var(--shadow)}
 #tools,#speed,#back{align-self:start;margin:max(12px,env(safe-area-inset-top)) 12px}
-#tools{justify-self:end;display:grid;gap:8px;justify-items:end;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}#tools button{background:var(--glass);box-shadow:var(--shadow);font-weight:700}#mini{width:88px;padding:4px 4px 7px;border-radius:18px;line-height:1.1}#mini svg{display:block;width:100%;fill:none}#mini span{font-size:13px}#miniLine{stroke:var(--route);stroke-width:5;stroke-linejoin:round;stroke-linecap:round}#miniEnd{fill:var(--bg);stroke:var(--route);stroke-width:3}#miniNow{fill:var(--ink);stroke:var(--bg);stroke-width:3}body[data-nav=plan]:not(.touring) #mini{display:none}
+#tools{justify-self:end;display:grid;gap:8px;justify-items:end;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}#tools button{background:var(--glass);box-shadow:var(--shadow);font-weight:700}#mini{width:88px;padding:4px 4px 7px;border-radius:18px;line-height:1.1}#mini svg{display:block;width:100%;fill:none}#mini span{font-size:13px}#miniLine{stroke:var(--route);stroke-width:5;stroke-linejoin:round;stroke-linecap:round}#miniEnd{fill:var(--bg);stroke:var(--route);stroke-width:3}#miniNow{fill:var(--ink);stroke:var(--bg);stroke-width:3}body.whole #mini{display:none}
 #speed{justify-self:start;display:flex;align-items:center;gap:12px;padding:10px 14px 9px;border-radius:22px;pointer-events:none;text-align:center}
 #speed>div{min-width:78px}#speed b{display:block;font:600 54px/.95 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums}#speed small{font-size:14px}
 #limit{flex:none;width:60px;height:60px;border-radius:50%;border:7px solid var(--red);background:#fff;color:#0a0c10;font:600 25px/46px var(--num)}
@@ -40,7 +40,7 @@ main{align-self:end;max-height:min(68dvh,calc(100% - 24px));overflow-y:auto;scro
 #more{display:flex;flex-direction:column-reverse;align-items:center;justify-content:center;gap:5px;width:100%;min-height:44px;padding:6px 0;background:none;color:var(--soft);font-size:14px}
 #more span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #more{touch-action:none}#more svg{width:26px;height:16px;fill:none;stroke:var(--soft);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}body[data-sheet=open] #more svg{rotate:180deg}
-#askForm{display:flex;gap:8px}#askForm input{flex:1}#mic{flex:none;min-height:54px;padding:0 22px;border-radius:18px}#ask{min-height:54px;border-radius:18px}
+#askForm{display:flex;gap:8px}#askForm input{flex:1}#mic{flex:none;min-height:54px;padding:0 22px;border-radius:18px}#ask{min-height:58px;border-radius:18px;font-size:19px;font-weight:600}#askGo{flex:none;padding:0 22px;border-radius:18px}body[data-nav=live] #askGo{display:none}
 #mic[aria-pressed=true]{background:var(--red);color:#fff}
 #recent{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:10px -16px 0;padding:0 16px}
 #recent button{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#recent .base{font-weight:700}#recent .none{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--soft);font-weight:500}
@@ -131,3 +131,7 @@ body[data-nav=live] #mic{flex:1}body[data-nav=live][data-sheet=open] #ask{displa
 #shareBox{z-index:3;align-self:end;justify-self:start;width:min(400px,calc(100% - 20px));margin:10px 10px max(10px,env(safe-area-inset-bottom));padding:18px;border-radius:28px;background:var(--bg);box-shadow:var(--shadow)}#shareBox p{margin:6px 0 12px;color:var(--soft)}#shareBox .row{margin-top:10px}#shareBox button{flex:1 0 auto;padding:0 10px;white-space:nowrap}#shareCopy{background:var(--ink);color:var(--bg);font-weight:700}
 body[data-nav=live]:not([data-sheet=open]) #more span{font-size:20px;font-weight:700;color:var(--ink)}
 #more{line-height:1.3}#town{font-size:15px;font-weight:500}
+/* 전체 경로 보기: 제목과 안내 시작만 남긴다 */
+.whole :is(#more,#askForm,#trip-pane,#strip,#prep,#ahead,#routes,#guideNext,#guide .row>:not(#go)){display:none!important}.whole #guide{padding-top:14px}.whole #guide .row{margin-top:10px}
+body[data-sheet=open][data-tab=trip]:not([data-nav=plan],[data-nav=live]) #askForm{display:none}
+@media(max-height:720px){body[data-nav=plan] #mini{width:72px}}

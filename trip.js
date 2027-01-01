@@ -331,6 +331,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, cov
   async function brief() {
     if (!cur) return;
     stopTour();
+    document.body.classList.remove('whole');
     const c = cur, me = tour = { at: 0, go: null, turn: 0, pos: null };
     c.nav.follow = false;
     $('tourStop').textContent = c.nav.live ? '브리핑 끝' : '안내 시작';
@@ -387,7 +388,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, cov
     ghost?.remove();
     cur.nav.follow = false;
     whole(cur.route, 900);
-    if (cur.nav.live && !tour) { const c = cur; back = setTimeout(() => { if (cur === c && !tour && c.nav.live && !c.nav.follow) $('follow').click(); }, 8000); }
+    if (cur.nav.live && !tour) { const c = cur; back = setTimeout(() => { if (cur === c && !tour && c.nav.live && !c.nav.follow) $('follow').click(); }, 12000); }
   }
   function stopTour() { const on = tour; tour = null; on?.go?.(); ghost?.remove(); ring?.remove(); if (on) { map?.stop(); onTour(null); } if (on) window.speechSynthesis?.cancel(); $('tour').hidden = true; $('card').hidden = true; }
   const jump = d => { if (tour) { tour.at = Math.max(0, tour.at + d); tour.moved = true; tour.go?.(); } };

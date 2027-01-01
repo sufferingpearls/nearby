@@ -115,4 +115,10 @@ assert.equal(C.command('안성휴게소까지 가자').type, 'find');
   assert.equal(C.townOf({ village: '문주리', city: '충주시', province: '충청북도' }), '충주시 문주리');
   assert.equal(C.townOf(undefined), ''); assert.equal(C.townOf({ city: '세종특별자치시' }), '세종특별자치시');
 }
+{ // 종류인가 이름인가
+  const C = require('../core.js');
+  for (const q of ['맛집', '카페', '조용한 카페']) assert(C.isKind(q), q);
+  for (const q of ['강남역', '부산', '성심당 본점', '롯데월드타워', '서울 중구 세종대로 110']) assert(!C.isKind(q), q);
+}
+for (const s of ['전체 경로 보여줘', '전체경로보기', '길 전체 보여 줘']) assert.equal(require('../core.js').command(s).type, 'whole', s);
 console.log('ok');

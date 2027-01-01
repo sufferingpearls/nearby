@@ -8,7 +8,7 @@
 <meta property="og:title" content="가는 길 미리 보기">
 <meta property="og:description" content="눌러서 경로와 주의할 곳을 출발 전에 살펴보세요.">
 <link rel="stylesheet" href="vendor/maplibre-gl.css?v=afb6efe2">
-<link rel="stylesheet" href="style.css?v=ac1c3acb">
+<link rel="stylesheet" href="style.css?v=d82ea937">
 </head>
 <body data-tab="trip">
 <div id="map" aria-label="지도. 누른 지점 근처의 활동을 추천합니다"></div>
@@ -34,8 +34,8 @@
     <div class="row"><button id="go" type="button">안내 시작</button><button id="swap" type="button">걷기로</button><button id="preview" type="button">3D로 미리 보기</button><button id="follow" type="button">내 위치 따라가기</button><a id="kakao" target="_blank" rel="noopener">카카오맵</a><button id="again" type="button">경로 재설정</button><button id="share" type="button">공유</button></div>
   </section>
   <form id="askForm">
-    <button id="mic" type="button" aria-pressed="false">말하기</button><button id="stop" type="button" hidden>안내 종료</button>
-    <input id="ask" autocomplete="off" enterkeyhint="go" aria-label="말할 내용을 글로 입력" placeholder="어디로 갈까요? 예: 서울역">
+    <input id="ask" autocomplete="off" enterkeyhint="go" aria-label="목적지" placeholder="어디로 갈까요?">
+    <button id="mic" type="button" aria-pressed="false">말하기</button><button id="askGo" type="submit" hidden>가기</button><button id="stop" type="button" hidden>안내 종료</button>
   </form>
   <div id="recent" role="group" aria-label="지난 목적지" hidden></div>
   <div id="tabs" role="tablist"><button id="toTrip" type="button" role="tab" aria-controls="trip-pane" aria-selected="true">길 안내</button><button id="toNear" type="button" role="tab" aria-controls="near-pane" aria-selected="false">주변 추천</button></div>
@@ -63,8 +63,8 @@
 
   <div id="trip-pane" role="tabpanel" aria-labelledby="toTrip">
     <form id="tripForm">
-      <label for="tripFrom">출발</label><input id="tripFrom" autocomplete="off" placeholder="비우면 내 위치">
-      <label for="tripTo">도착</label><input id="tripTo" autocomplete="off" placeholder="예: 서울역" required>
+      <label for="tripTo">목적지</label><input id="tripTo" autocomplete="off" placeholder="예: 서울역" required>
+      <label for="tripFrom">출발지</label><input id="tripFrom" autocomplete="off" placeholder="비우면 내 위치">
       <div id="modes"><label><input type="radio" name="mode" value="car" checked><span>자동차</span></label><label><input type="radio" name="mode" value="walk"><span>걷기</span></label></div>
       <button type="submit">경로 살펴보기</button>
     </form>
@@ -85,12 +85,12 @@
     <p>소리 크기는 ‘들어 보기’를 누르고 말이 나오는 동안 휴대폰 옆면의 음량 버튼으로 맞추세요. “소리 줄여 줘”라고 말해도 됩니다.</p><p>내 위치 또는 누른 지점의 좌표는 주변 정보를 찾기 위해 OpenStreetMap 서비스(Nominatim, Overpass)로 전송되고, 지도는 OpenFreeMap에서 받습니다.</p><p>경로를 찾으면 출발지와 목적지 좌표는 FOSSGIS 경로 서버로, 경로 주변 좌표는 Overpass, 위키미디어(사진), 위키백과(지나는 곳 질문), Open-Meteo(구간별 날씨)로 전송됩니다.</p><p>등록되지 않은 위험은 안내되지 않습니다. 운전 중에는 화면을 조작하지 마세요.</p><p>말하기를 누르면 음성은 브라우저 제공사(구글·애플 등)의 인식 서비스로 전송될 수 있습니다. 안내 경로는 실제 통행 여건과 다를 수 있으니 주변과 신호를 먼저 살피세요. 3D 높이는 등록된 자료 기준이라 실제와 다를 수 있습니다.</p><p>관심사, 최근 목적지, 경로를 벗어난 지점, 목소리 설정은 이 기기의 브라우저에만 저장하고 전송하지 않으며, ‘나에게 맞추기’에서 지울 수 있습니다. 영업 여부는 방문 전에 확인하세요.</p></details>
 </main>
 <script src="vendor/maplibre-gl.js?v=df5058e1"></script>
-<script src="core.js?v=0e0456cd"></script>
+<script src="core.js?v=5fa9b8aa"></script>
 <script src="trip-core.js?v=34eb6538"></script>
 <script src="route-map.js?v=cb73ac6f"></script>
 <script src="photos.js?v=82c943e5"></script>
-<script src="trip.js?v=9167cb29"></script>
+<script src="trip.js?v=e0b4ec78"></script>
 <script src="here.js?v=eb61decb"></script>
-<script src="app.js?v=00968058"></script>
+<script src="app.js?v=4fc9d6aa"></script>
 </body>
 </html>
