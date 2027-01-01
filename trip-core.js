@@ -187,6 +187,21 @@
     }).filter(Boolean);
   }
 
+  // 경로를 약 30km마다 나눠 그곳을 지날 시각과 함께 돌려준다(최대 12곳).
+  function forecastPoints(route, along = 0) {
+    const rest = route.total - along, n = Math.min(12, Math.max(1, Math.ceil(rest / 30000)));
+    return Array.from({ length: n }, (_, i) => { const at = along + rest * i / n; return { along: at, after: (at - along) / route.total * route.duration, ...C.pointAt(route, at) }; });
+  }
+  // 각 지점의 시간별 예보에서 지나갈 시각의 값을 고른다. hourly.time은 유닉스 초.
+  const atPassing = (points, replies, now) => points.map((p, i) => {
+    const h = replies[i]?.hourly, k = h ? h.time.reduce((b, t, j) => Math.abs(t - (now + p.after)) < Math.abs(h.time[b] - (now + p.after)) ? j : b, 0) : -1;
+    return k < 0 ? null : { ...p, w: Object.fromEntries(Object.entries(h).map(([key, v]) => [key, v[k]])) };
+  }).filter(Boolean);
+  const weatherItems = (spots, route) => spots.flatMap((s, i) => {
+    const warn = weather(s.w).filter(t => !/어두운|그늘에서/.test(t)), last = weather(spots[i - 1]?.w || {}).join();
+    if (!warn.length || (i && warn.every(t => last.includes(t)))) return []; // 같은 날씨가 이어지면 시작하는 곳만
+    return [{ id: 'w' + Math.round(s.along), weather: true, kind: '날씨', level: /미끄|결빙|안개|돌풍/.test(warn.join()) ? 2 : 1, title: /눈이/.test(warn.join()) ? '눈 예보 구간' : /비[가]/.test(warn.join()) ? '비 예보 구간' : /안개/.test(warn.join()) ? '안개 예보 구간' : /돌풍/.test(warn.join()) ? '강풍 예보 구간' : '살얼음 주의 구간', text: `지나갈 무렵 ${Math.round(s.w.temperature_2m)}도. ${warn.join('. ')}.`, say: warn.join('. ') + '.', along: s.along, ...C.pointAt(route, s.along), source: 'Open-Meteo 예보' }];
+  });
   function weather(c) {
     const w = [], t = c.temperature_2m, wet = c.precipitation > 0 || c.snowfall > 0;
     if (c.snowfall > 0) w.push('눈이 와 바닥이 미끄럽습니다');
@@ -214,6 +229,6 @@
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, weather, merge, key, ahead, counts, len };
+  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

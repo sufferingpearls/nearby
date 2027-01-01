@@ -28,7 +28,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
       safe('사고다발지 이력', history(c, signal)),
       safe('실시간 공사·사고', live(c, signal)),
       safe('도로 CCTV', cctv(c, signal)),
-      safe('실시간 날씨', weather(c, signal)),
+      safe('구간별 날씨', weather(c, signal)),
     ]);
     c.photos = c.ready.then(() => gather(c));
     draw();
@@ -75,10 +75,16 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
     return `${c.cams.length}곳`;
   }
   async function weather(c, signal) {
-    const p = c.route.pts[0], q = new URLSearchParams({ latitude: p.lat.toFixed(2), longitude: p.lon.toFixed(2), current: 'temperature_2m,precipitation,snowfall,weather_code,wind_gusts_10m,visibility,is_day', timezone: 'auto' });
-    const w = (await getJSON('https://api.open-meteo.com/v1/forecast?' + q, {}, 12000, signal)).current;
-    if (cur === c) c.weather = { ...w, warn: T.weather(w) };
-    return `${Math.round(w.temperature_2m)}도, ${w.time.slice(11)} 기준`;
+    const along = c.nav.live ? c.nav.along : 0, points = T.forecastPoints(c.route, along);
+    const q = new URLSearchParams({ latitude: points.map(p => p.lat.toFixed(2)).join(), longitude: points.map(p => p.lon.toFixed(2)).join(), hourly: 'temperature_2m,precipitation,snowfall,weather_code,wind_gusts_10m,visibility,is_day', forecast_days: 2, timeformat: 'unixtime', timezone: 'GMT' });
+    const spots = T.atPassing(points, [].concat(await getJSON('https://api.open-meteo.com/v1/forecast?' + q, {}, 15000, signal)), Date.now() / 1000);
+    if (!spots.length) throw missing('불러오지 못함');
+    c.spots = spots;
+    c.weather = { ...spots[0].w, warn: T.weather(spots[0].w) };
+    c.raw = c.raw.filter(i => !i.weather);
+    add(c, T.weatherItems(spots, c.route));
+    const t = spots.map(s => Math.round(s.w.temperature_2m));
+    return `${Math.min(...t)}~${Math.max(...t)}도, ${spots.length}개 구간 예보`;
   }
 
   // ── 사진: 위키미디어 공용의 위치 기록 사진. 행사·인물 사진은 거른다 ──
@@ -222,7 +228,11 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
     if (about === 'history') { const a = T.ahead(c.items.filter(i => i.kind === '사고다발지'), along)[0]; return a ? `${gap(a)}, ${a.title.replace(': ', ', ')}. ${a.say || a.text}` : off('사고다발지 이력') ? '사고 이력 자료를 받지 못했습니다.' : '앞쪽에 집계된 사고다발지가 없습니다.'; }
     if (about === 'lane') { const m = c.items.find(i => i.move && i.along > along && /차로/.test(i.text)); return m ? `${gap(m)}, ${m.title.replace(': ', ', ')}. ${m.say}` : '앞쪽에 차로를 옮겨야 하는 곳이 확인되지 않았습니다. 몇 차로인지까지는 자료에 없습니다.'; }
     if (about === 'eta') { const m = (route.total - along) / route.total * route.duration; return `${meters(route.total - along)} 남았고, 약 ${mins(m)} 걸립니다. ${new Date(Date.now() + m * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}쯤 도착합니다. 교통 체증은 반영되지 않았습니다.`; }
-    if (about === 'weather') return c.weather ? `출발지 기준 ${Math.round(c.weather.temperature_2m)}도입니다. ${c.weather.warn.join('. ') || '특별히 주의할 날씨는 아닙니다'}.` : '날씨 자료를 받지 못했습니다.';
+    if (about === 'weather') {
+      if (!c.spots) return '날씨 자료를 받지 못했습니다.';
+      const here = c.spots.filter(s => s.along <= along + 1000).pop() || c.spots[0], bad = T.ahead(c.items.filter(i => i.weather && i.along > along + 1000), along)[0], now = T.weather(here.w);
+      return `지금 구간은 ${Math.round(here.w.temperature_2m)}도 예보입니다. ${now.length ? now.join('. ') + '. ' : ''}${bad ? `${gap(bad)}부터는 ${bad.say}` : '앞쪽 경로에 더 조심할 날씨 예보는 없습니다.'}`;
+    }
     return next.length > 1 || next[0]?.say ? next.slice(0, 2).map((s, i) => `${i ? '그다음 ' : ''}${meters(s.at - along)} 앞에서 ${s.type === 'arrive' ? '도착합니다.' : s.say}`).join(' ') : '곧 도착합니다.';
   }
 

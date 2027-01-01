@@ -64,4 +64,9 @@ assert(!T.moves(lane, 'walk').some(m => m.kind === '차로 변경'));
 assert.equal(T.troubles([{ ...at(5, 250), n: 2 }, { ...at(900, 250), n: 1 }], route).length, 1);
 assert.equal(T.cameras([{ ...at(5, 100), name: 'a', url: 'https://x/a.m3u8' }, { ...at(5, 120), name: 'b', url: 'http://x' }, { ...at(900, 100), name: 'c', url: 'https://x' }], route).length, 1);
 assert.equal((await import('../tools/live.mjs')).convertCctv({ response: { data: [{ coordx: '127.1', coordy: '37.5', cctvname: '[경부선] 서초', cctvurl: 'https://x/y.m3u8' }] } })[0].lon, 127.1);
+// 구간별 날씨: 지나갈 시각의 예보를 고르고, 이어지는 같은 날씨는 한 번만
+const hr = (snow, t) => ({ hourly: { time: [0, 3600, 7200], temperature_2m: [5, t, t], precipitation: [0, 0, 0], snowfall: [0, snow, snow], weather_code: [0, 0, 0], wind_gusts_10m: [0, 0, 0], visibility: [9e3, 9e3, 9e3], is_day: [1, 1, 1] } });
+const ws = T.atPassing([{ along: 0, after: 0 }, { along: 100, after: 3500 }, { along: 200, after: 7000 }], [hr(1, 0), hr(1, -1), hr(1, -2)], 0), wi = T.weatherItems(ws, route);
+assert.equal(ws[1].w.temperature_2m, -1); assert.equal(wi.length, 1); assert.equal(wi[0].title, '눈 예보 구간'); assert.equal(wi[0].level, 2);
+assert.equal(T.forecastPoints({ ...route, total: 400000 }).length, 12);
 console.log('ok');
