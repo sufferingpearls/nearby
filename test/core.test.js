@@ -80,4 +80,6 @@ for (const q of ['서울역까지 차로 가자', '가까운 카페 안내해 �
 for (const q of ['지금 속도 얼마야', '지금 몇 킬로야', '시속 몇이야']) assert.equal(C.command(q).about, 'speed', q);
 assert.equal(C.command('몇 킬로 남았어').about, 'eta'); assert.notEqual(C.command('제한속도 얼마야').about, 'speed');
 for (const [q, by] of [['소리 줄여 줘', -1], ['소리가 너무 큰데', -1], ['볼륨 키워', 1], ['소리 크게 해 줘', 1], ['목소리 작게', -1]]) assert.deepEqual(C.command(q), { type: 'volume', by }, q);
+for (const q of ['브리핑 건너뛰기', '건너뛰어', '브리핑 없이', '바로 출발']) assert.equal(C.command(q).type, 'skip', q);
+assert.equal(C.command('브리핑 해 줘').type, 'brief');
 console.log('ok');

@@ -12,7 +12,7 @@
 <div id="map" aria-label="지도. 누른 지점 근처의 활동을 추천합니다"></div>
 <div id="speed" hidden aria-label="현재 속도"><b id="kmh">–</b><small>km/h</small></div>
 <div id="tools"><button id="locate" type="button">내 위치</button></div>
-<aside id="card" hidden><button id="cardClose" type="button" aria-label="닫기">닫기</button><div id="cardBody"></div><div id="tour" class="row" hidden><button id="tourPrev" type="button">이전</button><button id="tourNext" type="button">다음</button><button id="tourStop" type="button">브리핑 끝</button></div></aside>
+<aside id="card" hidden><button id="cardClose" type="button" aria-label="닫기">닫기</button><div id="cardBody"></div><div id="tour" class="row" hidden><button id="tourPrev" type="button">이전</button><button id="tourNext" type="button">다음</button><button id="tourStop" type="button">건너뛰고 출발</button></div></aside>
 <p id="reply" role="status" hidden></p>
 <main>
   <button id="more" type="button" aria-expanded="false" aria-controls="tabs near-pane trip-pane about"><span id="moreText">메뉴</span></button>
@@ -30,6 +30,7 @@
     <button id="mic" type="button" aria-pressed="false">말하기</button>
     <input id="ask" autocomplete="off" enterkeyhint="go" aria-label="말할 내용을 글로 입력" placeholder="어디로 갈까요? 예: 서울역">
   </form>
+  <div id="recent" role="group" aria-label="지난 목적지" hidden></div>
   <div id="tabs" role="tablist"><button id="toTrip" type="button" role="tab" aria-controls="trip-pane" aria-selected="true">길 안내</button><button id="toNear" type="button" role="tab" aria-controls="near-pane" aria-selected="false">주변 추천</button></div>
 
   <div id="near-pane" role="tabpanel" aria-labelledby="toNear" hidden>
@@ -59,7 +60,6 @@
       <label for="tripTo">도착</label><input id="tripTo" autocomplete="off" placeholder="예: 서울역" required>
       <div id="modes"><label><input type="radio" name="mode" value="car" checked><span>자동차</span></label><label><input type="radio" name="mode" value="walk"><span>걷기</span></label></div>
       <button type="submit">경로 살펴보기</button>
-      <div id="recent" role="group" aria-label="최근 목적지" hidden></div>
     </form>
     <details id="mineBox"><summary>나에게 맞추기 <small id="mineNow"></small></summary><div id="focus" role="group" aria-label="특히 알려 줄 것"></div><p>고른 것은 작은 위험이라도 말로 알립니다. 초보 운전을 켜면 더 일찍 알립니다.</p><button id="forget" type="button">내 기록 지우기</button></details>
     <p id="tripFound" hidden></p>

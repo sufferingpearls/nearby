@@ -271,6 +271,7 @@
     if (/그만|멈춰|정지|종료|중지|안내\s?끝/.test(t)) return { type: 'stop' };
     const trip = t.match(/^(.+?)(?:에서|부터|(?<=여기)서)\s*(.+?)(?:까지|으로)(?:\s|$)/);
     if (trip && !/근처|주변|관심사/.test(trip[1])) return { type: 'trip', from: /^(여기|내 위치|현재 위치|지금)/.test(trip[1]) ? '' : trip[1].trim(), to: trip[2].trim(), brief: /브리핑|살펴|미리|위험/.test(t) };
+    if (/건너\s?뛰|스킵|생략|바로\s?(출발|시작)|브리핑\s?(없이|말고|필요\s?없)/.test(t)) return { type: 'skip' };
     if (/브리핑/.test(t)) return { type: 'brief' };
     if (/위험|주의|조심|앞에\s?(뭐|무엇)/.test(t)) return { type: 'ahead' };
     if (/미리/.test(t)) return { type: 'preview' };

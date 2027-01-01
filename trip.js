@@ -242,6 +242,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
     stopTour();
     const c = cur, me = tour = { at: 0, go: null };
     $('tour').hidden = false;
+    $('tourStop').textContent = c.nav.live ? '브리핑 끝' : '건너뛰고 출발';
     $('briefGo').textContent = '자료를 모으는 중…';
     await Promise.race([c.ready.then(() => c.photos), new Promise(r => setTimeout(r, 40000))]);
     if (tour !== me || cur !== c) return;
@@ -314,7 +315,6 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
   $('briefRetry').onclick = () => { if (cur) load(cur.nav, cur.nav.along); };
   $('tourPrev').onclick = () => jump(-1);
   $('tourNext').onclick = () => jump(1);
-  $('tourStop').onclick = stopTour;
   $('cardClose').onclick = () => { if (tour) stopTour(); else { $('card').hidden = true; $('cardBody').replaceChildren(); } };
   $('sightImg').onerror = () => { $('sight').hidden = true; };
   const items = () => cur?.items || [];

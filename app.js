@@ -276,11 +276,11 @@
   // ── 길 안내 ──
   // 나에게 맞춘 설정과 기록. 이 기기의 브라우저에만 둔다.
   const LOUD = [.15, .3, .5, .75, 1];
-  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5 });
+  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5, skip: false });
   let mine = fresh();
   try {
     const s = JSON.parse(localStorage.getItem(MINE) || '{}'), spots = a => (Array.isArray(a) ? a : []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon));
-    mine = { beginner: s.beginner === true, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5 };
+    mine = { beginner: s.beginner === true, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5, skip: s.skip === true };
   } catch {}
   const keep = () => { try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch {} };
   function remember(p) { mine.recent = [{ name: p.name, lat: p.lat, lon: p.lon }, ...mine.recent.filter(r => r.name !== p.name)].slice(0, 6); keep(); drawMine(); }
@@ -292,9 +292,9 @@
   function drawMine() {
     const chip = (text, on, onclick) => el('button', { type: 'button', textContent: text, ariaPressed: String(on), onclick });
     $('recent').hidden = !mine.recent.length;
-    $('recent').replaceChildren(...mine.recent.map(r => el('button', { type: 'button', textContent: r.name, onclick: () => startNav(r, { mode: new FormData($('tripForm')).get('mode'), live: false }) })));
-    $('focus').replaceChildren(chip('초보 운전', mine.beginner, () => { mine.beginner = !mine.beginner; keep(); drawMine(); }), ...Trip.FOCUS.map(f => chip(f, mine.focus.includes(f), () => { mine.focus = mine.focus.includes(f) ? mine.focus.filter(x => x !== f) : [...mine.focus, f]; keep(); drawMine(); })));
-    $('mineNow').textContent = [mine.beginner && '초보 운전', ...mine.focus].filter(Boolean).join(', ') || '고르면 먼저 알려 드립니다';
+    $('recent').replaceChildren(...mine.recent.map(r => el('button', { type: 'button', textContent: r.name, onclick: () => startNav(r, { mode: new FormData($('tripForm')).get('mode'), live: mine.skip }) })));
+    $('focus').replaceChildren(chip('초보 운전', mine.beginner, () => { mine.beginner = !mine.beginner; keep(); drawMine(); }), chip('브리핑 없이 바로 안내', mine.skip, () => { mine.skip = !mine.skip; keep(); drawMine(); }), ...Trip.FOCUS.map(f => chip(f, mine.focus.includes(f), () => { mine.focus = mine.focus.includes(f) ? mine.focus.filter(x => x !== f) : [...mine.focus, f]; keep(); drawMine(); })));
+    $('mineNow').textContent = [mine.beginner && '초보 운전', mine.skip && '바로 안내', ...mine.focus].filter(Boolean).join(', ') || '고르면 먼저 알려 드립니다';
     $('forget').textContent = `내 기록 지우기 (목적지 ${mine.recent.length}, 벗어난 곳 ${mine.trouble.length})`;
   }
   function drawVoices() {
@@ -524,10 +524,12 @@
     const [r] = await getJSON('https://nominatim.openstreetmap.org/search?' + q, {}, 10000, new AbortController().signal);
     return r ? { name: text, lat: +r.lat, lon: +r.lon, full: r.display_name } : null;
   }
-  async function plan(fromText, toText, mode) {
+  async function plan(fromText, toText, mode, brief = false) {
+    const live = mine.skip && !fromText && !brief, known = mine.recent.find(r => r.name === toText); // 지난 목적지는 다시 찾지 않는다
     $('tripFrom').value = fromText; $('tripTo').value = toText;
     const note = t => { $('tripFound').textContent = t; $('tripFound').hidden = !t; };
     setTab('trip');
+    if (known && !fromText) { note(''); await startNav(known, { mode, live }); return !!nav?.route; }
     note('장소를 찾는 중…');
     try {
       const from = fromText ? await geocode(fromText) : null;
@@ -536,7 +538,7 @@
       if (lost) { note(''); tell(`‘${lost}’ 위치를 찾지 못했습니다. 지역 이름이나 주소를 함께 넣어 보세요.`); return false; }
       const brief = p => p.full.split(', ').slice(1).filter(x => !/^\d{5}$|^대한민국$/.test(x)).reverse().slice(0, 4).join(' ');
       note(`출발 ${from ? `${fromText} (${brief(from)})` : '내 위치'}, 도착 ${toText} (${brief(to)})`);
-      await startNav(to, { mode, from, live: false });
+      await startNav(to, { mode, from, live });
       return !!nav?.route;
     } catch { note(''); tell('장소 검색 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.'); return false; }
   }
@@ -549,13 +551,16 @@
   $('goWalk').onclick = () => startNav(here(), { mode: 'walk', live: false });
   $('goCar').onclick = () => startNav(here(), { mode: 'car', live: false });
   drawMine(); drawVoices();
+  $('tourStop').onclick = () => nav && !nav.live ? goLive() : Trip.stopTour(); // 브리핑을 건너뛰고 바로 출발
+  $('tripTo').value = mine.recent[0]?.name || ''; // 지난 목적지를 미리 넣어 둔다
+  $('tripTo').onfocus = e => e.target.select();
   window.speechSynthesis?.addEventListener?.('voiceschanged', drawVoices); // 목소리 목록은 늦게 온다
   const sample = () => { keep(); speak('300미터 앞에서 좌회전하세요. 바로 오른쪽 차로로 옮겨야 하니, 미리 준비할게요.'); };
   $('voice').onchange = e => { mine.voice = e.target.value; sample(); };
   $('rate').value = String(mine.rate);
   $('rate').onchange = e => { mine.rate = +e.target.value; sample(); };
   $('tryVoice').onclick = sample;
-  $('forget').onclick = () => { mine.recent = []; mine.trouble = []; keep(); drawMine(); };
+  $('forget').onclick = () => { $('tripTo').value = ''; mine.recent = []; mine.trouble = []; keep(); drawMine(); };
   $('sound').onclick = () => { sound = !sound; $('sound').ariaPressed = String(sound); $('sound').textContent = sound ? '소리 켬' : '소리 끔'; if (!sound) window.speechSynthesis?.cancel(); };
 
   // ── 말로 하기 ──
@@ -582,7 +587,8 @@
       return tell(n === i ? (c.by < 0 ? '가장 작은 소리입니다.' : '가장 큰 소리입니다.') : c.by < 0 ? '소리를 줄였습니다.' : '소리를 키웠습니다.');
     }
     if (c.type === 'stop') { const was = nav; stopNav(); return tell(was ? '안내를 마쳤습니다.' : '진행 중인 안내가 없습니다.'); }
-    if (c.type === 'trip') return plan(c.from, c.to, c.walk ? 'walk' : 'car').then(ok => { if (ok && c.brief) Trip.brief(); });
+    if (c.type === 'trip') return plan(c.from, c.to, c.walk ? 'walk' : 'car', c.brief).then(ok => { if (ok && c.brief) Trip.brief(); });
+    if (c.type === 'skip') return nav?.route ? (nav.live ? Trip.stopTour() : goLive()) : tell('먼저 갈 곳을 말해 주세요.');
     if (c.type === 'brief') return nav?.route ? Trip.brief() : tell('먼저 어디에서 어디까지 가는지 말해 주세요.');
     if (c.type === 'ahead') return tell(nav?.route ? Trip.aheadText(nav.along) : '먼저 갈 곳을 말해 주세요.');
     if (c.type === 'go' && nav && !nav.live) return goLive();
