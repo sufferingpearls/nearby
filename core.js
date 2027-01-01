@@ -1,0 +1,255 @@
+// 화면과 무관한 계산: 분류, 거리·방향, 추천 순위. 브라우저와 node 테스트에서 함께 쓴다.
+(function (root) {
+  const GROUPS = { walk: '걷기', eat: '먹고 쉬기', culture: '문화·배움', sport: '운동', errand: '볼일' };
+
+  // [그룹, 장소 종류, 추천 문구, 태그 조건, 어울리는 시간대(시작, 끝)]
+  const has = (k, ...v) => t => v.includes(t[k]);
+  const KINDS = [
+    ['walk', '공원', '산책하며 바람 쐬기', has('leisure', 'park', 'garden', 'nature_reserve'), [[6, 11], [16, 21]]],
+    ['walk', '전망 명소', '경치 보고 사진 찍기', has('tourism', 'viewpoint'), [[9, 20]]],
+    ['walk', '관광 명소', '명소 둘러보기', t => t.tourism === 'attraction' || (t.historic && t.historic !== 'no'), [[9, 18]]],
+    ['culture', '도서관', '책 읽거나 조용히 작업하기', has('amenity', 'library'), [[9, 18]]],
+    ['culture', '박물관·미술관', '전시 관람하기', has('tourism', 'museum', 'gallery'), [[10, 18]]],
+    ['culture', '공연·영화관', '공연이나 영화 보기', has('amenity', 'cinema', 'theatre', 'arts_centre'), [[13, 22]]],
+    ['culture', '주민·문화시설', '강좌나 프로그램 알아보기', has('amenity', 'community_centre', 'social_centre'), [[9, 18]]],
+    ['culture', '서점', '새 책 구경하기', has('shop', 'books'), [[10, 21]]],
+    ['eat', '카페', '커피 마시며 쉬기', has('amenity', 'cafe'), [[8, 11], [13, 18]]],
+    ['eat', '음식점', '식사하기', has('amenity', 'restaurant', 'fast_food', 'food_court'), [[11, 14], [17, 21]]],
+    ['eat', '빵집', '빵이나 간식 사기', has('shop', 'bakery'), [[8, 11], [14, 18]]],
+    ['sport', '운동시설', '가볍게 운동하기', has('leisure', 'sports_centre', 'fitness_centre', 'fitness_station', 'swimming_pool', 'pitch', 'track'), [[6, 9], [17, 22]]],
+    ['walk', '놀이터', '아이와 뛰어놀기', has('leisure', 'playground'), [[10, 19]]],
+    ['walk', '반려견 놀이터', '반려견과 놀기', has('leisure', 'dog_park'), [[7, 11], [16, 21]]],
+    ['errand', '반려동물 가게', '반려동물 용품 보기', has('shop', 'pet'), [[10, 20]]],
+    ['errand', '옷·잡화 가게', '쇼핑하며 구경하기', has('shop', 'clothes', 'shoes', 'gift', 'cosmetics', 'variety_store'), [[11, 21]]],
+    ['culture', '음악 가게', '음반이나 악기 구경하기', has('shop', 'music', 'musical_instrument'), [[11, 20]]],
+    ['errand', '시장·대형마트', '장보기', t => t.amenity === 'marketplace' || ['supermarket', 'mall', 'department_store'].includes(t.shop), [[10, 21]]],
+    ['errand', '편의점', '필요한 물건 사기', has('shop', 'convenience'), [[21, 30]]],
+    ['errand', '약국', '상비약 챙기기', has('amenity', 'pharmacy'), [[9, 18]]],
+    ['errand', '은행·ATM', '은행 볼일 보기', has('amenity', 'bank', 'atm'), [[9, 16]]],
+    ['errand', '우체국', '우편·택배 보내기', has('amenity', 'post_office'), [[9, 18]]],
+    ['errand', '공공 화장실', '화장실 들르기', has('amenity', 'toilets'), []],
+  ];
+  // 관심사: 이름, 해당 장소 종류, 추천 문구(없으면 종류의 문구), 직접 입력했을 때 같은 뜻으로 볼 말
+  const INTERESTS = [
+    ['커피', ['카페'], '', ['카페', '커피숍']],
+    ['맛집', ['음식점', '빵집'], '', ['음식', '식당', '빵', '디저트']],
+    ['산책', ['공원', '전망 명소'], '', ['자연', '걷기', '공원']],
+    ['운동', ['운동시설'], '', ['헬스', '스포츠']],
+    ['독서', ['도서관', '서점'], '', ['책', '공부', '도서관', '서점']],
+    ['전시', ['박물관·미술관'], '', ['미술', '박물관', '미술관', '그림']],
+    ['영화·공연', ['공연·영화관'], '', ['영화', '공연', '연극', '뮤지컬']],
+    ['역사', ['관광 명소', '박물관·미술관'], '역사 이야기 둘러보기', ['문화재', '유적', '여행']],
+    ['사진', ['전망 명소', '관광 명소', '공원'], '사진 찍기 좋은 곳 찾기', ['카메라', '출사']],
+    ['음악', ['음악 가게', '공연·영화관'], '', ['음반', '악기']],
+    ['쇼핑', ['옷·잡화 가게', '시장·대형마트', '서점'], '', ['옷', '패션']],
+    ['배우기', ['주민·문화시설', '도서관'], '', ['강좌', '취미']],
+    ['아이와', ['놀이터', '공원', '도서관', '박물관·미술관'], '아이와 함께 가기', ['육아', '아이', '놀이터']],
+    ['반려견', ['반려견 놀이터', '반려동물 가게', '공원'], '반려견과 들르기', ['강아지', '개', '반려동물']],
+  ];
+  // 직접 입력한 말을 장소의 세부 태그(종목, 음식)와 잇는다.
+  const WORDS = { 수영: 'swimming', 테니스: 'tennis', 축구: 'soccer', 농구: 'basketball', 야구: 'baseball', 배드민턴: 'badminton', 탁구: 'table_tennis', 클라이밍: 'climbing', 요가: 'yoga', 골프: 'golf', 달리기: 'running', 한식: 'korean', 일식: 'japanese', 중식: 'chinese', 피자: 'pizza', 초밥: 'sushi', 버거: 'burger', 치킨: 'chicken', 국수: 'noodle' };
+  const interest = text => INTERESTS.find(i => i[0] === text || i[3].includes(text));
+  // 장소가 관심사와 맞으면 추천 문구를, 아니면 null을 돌려준다.
+  function match(p, like) {
+    const i = interest(like);
+    if (i) return i[1].includes(p.label) ? i[2] || p.kind?.[2] || `${like} 즐기기` : null;
+    const w = like.toLowerCase();
+    return p.name.toLowerCase().includes(w) || (WORDS[w] && p.words.split(/[;,]/).map(s => s.trim()).includes(WORDS[w]))
+      ? p.kind?.[2] || '들러 보기' : null;
+  }
+
+  const OTHER = [
+    ['지하철역', t => t.railway === 'station' || t.station === 'subway'],
+    ['관공서', t => t.amenity === 'townhall' || t.office === 'government'],
+    ['병원', has('amenity', 'hospital', 'clinic')],
+    ['학교', has('amenity', 'school', 'university', 'college')],
+    ['건물', t => t.building],
+  ];
+
+  const rad = d => d * Math.PI / 180;
+  function distance(a, b) {
+    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+      Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(h));
+  }
+  function direction(a, b) {
+    const y = Math.sin(rad(b.lon - a.lon)) * Math.cos(rad(b.lat));
+    const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon - a.lon));
+    const deg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    return ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(deg / 45) % 8] + '쪽';
+  }
+  function away(a, b) {
+    const m = distance(a, b);
+    return m < 15 ? '바로 여기' : `${direction(a, b)} ${m < 1000 ? Math.round(m / 10) * 10 + 'm' : (m / 1000).toFixed(1) + 'km'}`;
+  }
+
+  function query(p, r) {
+    const a = `(around:${r},${p.lat.toFixed(5)},${p.lon.toFixed(5)})`;
+    return `[out:json][timeout:20];(` + [
+      `nwr["amenity"~"^(library|cinema|theatre|arts_centre|community_centre|social_centre|cafe|restaurant|fast_food|food_court|marketplace|pharmacy|bank|atm|post_office|toilets|townhall|hospital|clinic|school|university|college)$"]`,
+      `nwr["leisure"~"^(park|garden|nature_reserve|sports_centre|fitness_centre|fitness_station|swimming_pool|pitch|track|playground|dog_park)$"]["access"!~"^(private|no)$"]`,
+      `nwr["tourism"~"^(viewpoint|attraction|museum|gallery)$"]`,
+      `nwr["historic"]["name"]`,
+      `nwr["shop"~"^(books|bakery|supermarket|mall|department_store|convenience|pet|clothes|shoes|gift|cosmetics|variety_store|music|musical_instrument)$"]`,
+      `nwr["railway"="station"]`,
+      `nwr["office"="government"]["name"]`,
+      `wr["building"]["name"]`,
+    ].map(s => s + a + ';').join('') + `);out center tags;`;
+  }
+
+  function parse(json) {
+    const seen = new Set(), out = [];
+    for (const e of json.elements || []) {
+      const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+      if (lat == null || lon == null || /^(private|no)$/.test(t.access || '')) continue;
+      const k = KINDS.find(k => k[3](t));
+      const label = k ? k[1] : OTHER.find(o => o[1](t))?.[0];
+      const name = t['name:ko'] || t.name || '';
+      if (!label || (!k && !name)) continue;
+      // 같은 장소가 점과 건물로 두 번 등록된 경우를 하나로 합친다.
+      const key = name ? `${name}|${label}|${lat.toFixed(3)}|${lon.toFixed(3)}` : e.type + e.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id: e.type + e.id, lat, lon, name: name || label, named: !!name, label, kind: k || null, hours: t.opening_hours || '', words: [t.sport, t.cuisine].filter(Boolean).join(';').toLowerCase() });
+    }
+    return out;
+  }
+
+  // 지도 타일에 담긴 장소(OpenMapTiles poi)를 같은 형식으로 바꾼다. 장소 서버가 응답하지 않을 때 쓴다.
+  const HISTORIC = ['monument', 'memorial', 'castle', 'ruins', 'archaeological_site', 'palace'];
+  function fromTiles(features) {
+    return parse({ elements: features.filter(f => f.geometry.type === 'Point').map(f => {
+      const q = f.properties, s = q.subclass, [lon, lat] = f.geometry.coordinates;
+      const tags = { name: q.name, 'name:ko': q['name:ko'], amenity: s, leisure: s, tourism: s, shop: s, sport: s };
+      if (HISTORIC.includes(s)) tags.historic = s;
+      if (q.class === 'railway' && ['station', 'subway'].includes(s)) tags.railway = 'station';
+      return { type: 'tile', id: `${s}${lat.toFixed(5)},${lon.toFixed(5)}`, lat, lon, tags };
+    }) });
+  }
+
+  const fits = (k, hour) => k[4].some(([s, e]) => (hour >= s && hour < e) || (hour + 24 >= s && hour + 24 < e));
+
+  // 관심사에 맞는 곳, 그다음 가깝고 시간대에 맞는 곳을 먼저. '전체'에서는 같은 종류를 한 번만 추천해 겹치지 않게 한다.
+  function recommend(places, from, { hour, group = '', radius = 500, limit = 6, exclude = '', likes = [] }) {
+    const ranked = places.map(p => { const why = likes.map(l => [l, match(p, l)]).filter(x => x[1]); return { p, likes: why.map(x => x[0]), todo: why[0]?.[1] || p.kind?.[2] }; })
+      .filter(({ p, todo }) => todo && p.id !== exclude && (!group || p.kind?.[0] === group))
+      .map(x => ({ ...x, d: distance(from, x.p), now: !!x.p.kind && fits(x.p.kind, hour) }))
+      .filter(x => x.d <= radius)
+      .map(x => ({ ...x, score: (x.likes.length ? 2 : 0) + (x.now ? 1 : 0) - x.d / radius * 0.8 + (x.p.named ? 0.2 : 0) }))
+      .sort((a, b) => b.score - a.score);
+    if (group) return ranked.slice(0, limit);
+    // 관심사와 맞는 종류는 두 곳까지, 나머지는 한 곳씩
+    const used = {};
+    return ranked.filter(x => (used[x.p.label] = (used[x.p.label] || 0) + 1) <= (x.likes.length ? 2 : 1)).slice(0, limit);
+  }
+  function nearby(places, from, radius, limit = 12, exclude = '') {
+    return places.filter(p => p.named && p.id !== exclude).map(p => ({ p, d: distance(from, p) }))
+      .filter(x => x.d <= radius).sort((a, b) => a.d - b.d).slice(0, limit);
+  }
+
+  // 반경 m미터 원을 지도용 다각형으로 바꾼다.
+  function ring(c, m, o) {
+    const pts = Array.from({ length: 65 }, (_, i) => {
+      const a = i % 64 / 64 * 2 * Math.PI;
+      return [c.lon + m * Math.cos(a) / (111320 * Math.cos(rad(c.lat))), c.lat + m * Math.sin(a) / 111320];
+    });
+    return { type: 'Feature', properties: { o }, geometry: { type: 'Polygon', coordinates: [pts] } };
+  }
+  function middle(g) {
+    const pts = (g.type === 'MultiPolygon' ? g.coordinates.flat() : g.coordinates).flat();
+    const mid = i => { const v = pts.map(p => p[i]); return (Math.min(...v) + Math.max(...v)) / 2; };
+    return { lon: mid(0), lat: mid(1) };
+  }
+
+  const DAYS = { Mo: '월', Tu: '화', We: '수', Th: '목', Fr: '금', Sa: '토', Su: '일', PH: '공휴일', off: '휴무' };
+  const hoursText = s => s.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|off)\b/g, m => DAYS[m]);
+
+  // ── 길 안내 ──
+  const SIDE = { left: '왼쪽으로', right: '오른쪽으로', 'slight left': '왼쪽 방향으로', 'slight right': '오른쪽 방향으로', 'sharp left': '왼쪽으로 크게 꺾어', 'sharp right': '오른쪽으로 크게 꺾어', straight: '직진해서', uturn: '뒤로 돌아' };
+  function stepText(s) {
+    const m = s.maneuver, road = s.name ? `${s.name} 방향으로 ` : '';
+    if (m.type === 'arrive') return '목적지에 도착합니다';
+    if (m.type === 'depart') return `${road}출발하세요`;
+    if (/roundabout|rotary/.test(m.type)) return `회전 교차로를 지나 ${road}가세요`;
+    return `${SIDE[m.modifier] || '계속'} ${road}가세요`;
+  }
+  // OSRM 응답을 안내에 쓸 형태로: 좌표, 누적 거리, 단계별 시작 지점(출발점에서의 거리)
+  function toRoute(json) {
+    const r = json.routes?.[0];
+    if (json.code !== 'Ok' || !r || r.geometry.coordinates.length < 2) throw new Error('경로 없음');
+    const pts = r.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })), cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distance(pts[i - 1], pts[i]));
+    const total = cum[cum.length - 1], steps = [];
+    let at = 0;
+    for (const s of r.legs[0].steps) { steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s) }); at += s.distance; }
+    return { pts, cum, total, steps };
+  }
+  function pointAt(route, d) {
+    const { pts, cum, total } = route, x = Math.max(0, Math.min(d, total));
+    let i = 1;
+    while (i < cum.length - 1 && cum[i] < x) i++;
+    const f = (x - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+    return { lat: pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * f, lon: pts[i - 1].lon + (pts[i].lon - pts[i - 1].lon) * f };
+  }
+  function bearing(a, b) {
+    const y = (b.lon - a.lon) * Math.cos(rad(a.lat)), x = b.lat - a.lat;
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+  // 현재 위치를 경로에 맞춘다. 겹치는 길에서는 지금까지 온 거리(from)에 가까운 쪽을 고른다.
+  function progress(route, p, from = 0) {
+    const kx = 111320 * Math.cos(rad(p.lat)), ky = 111320;
+    let best = null;
+    for (let i = 1; i < route.pts.length; i++) {
+      const a = route.pts[i - 1], b = route.pts[i];
+      const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky, dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * ky;
+      const f = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+      const off = Math.hypot(ax + f * dx, ay + f * dy), along = route.cum[i - 1] + f * (route.cum[i] - route.cum[i - 1]);
+      const cost = off + Math.abs(along - from) * .05;
+      if (!best || cost < best.cost) best = { cost, off, along };
+    }
+    const next = route.steps.findIndex((s, i) => i > 0 && s.at > best.along + 5);
+    return { off: best.off, along: best.along, left: route.total - best.along, next: next < 0 ? route.steps.length - 1 : next };
+  }
+
+  // 카플레이는 웹앱을 띄울 수 없어, 카플레이를 지원하는 지도 앱에 목적지를 넘긴다.
+  const carLinks = p => ({
+    apple: `https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=d`,
+    kakao: `https://map.kakao.com/link/to/${encodeURIComponent((p.name || '선택한 곳').replace(/,/g, ' '))},${p.lat},${p.lon}`,
+  });
+
+  // ── 말로 하는 명령 ──
+  const ORDER = [/1번|일번|첫/, /2번|이번 거|두\s?번째/, /3번|삼번|세\s?번째/, /4번|사번|네\s?번째/, /5번|오번|다섯/, /6번|육번|여섯/];
+  const CAR = /카플레이(로|에서|에)?|자동차로?|운전해서|운전|차로(?=\s|$)/;
+  function command(text) {
+    if (CAR.test(text)) return { ...command(text.replace(CAR, ' ') + ' 가자'), car: true };
+    const t = text.trim().replace(/[.?!]/g, '');
+    const go = /안내|가자|가고|데려|길\s?찾/.test(t);
+    if (/그만|멈춰|정지|종료|중지|안내\s?끝/.test(t)) return { type: 'stop' };
+    if (/미리/.test(t)) return { type: 'preview' };
+    if (/관심사/.test(t)) {
+      const name = t.replace(/내|관심사|에서|에|으로|로|추가|등록|삭제|제거|빼|넣어|해|줘|를|을/g, ' ').trim();
+      return name ? { type: 'like', name, off: /삭제|제거|빼/.test(t) } : { type: 'unknown' };
+    }
+    if (/3\s?(d|디)|삼디|쓰리디|입체/i.test(t)) return { type: 'dim', flat: false };
+    if (/2\s?(d|디)|투디|평면/i.test(t)) return { type: 'dim', flat: true };
+    if (/(여기|지금).*어디|내 위치|현재 위치/.test(t)) return { type: 'where' };
+    const n = ORDER.findIndex(r => r.test(t));
+    if (n >= 0) return { type: 'pick', n, go };
+    const q = t.replace(/가장|제일|가까운|근처|주변|에서|에 있는|좀|나를|안내|시작|부탁|찾아|알려|보여|데려다|데려가|길\s?찾기|가자|가고|마시고|먹고|보고|하고|싶어|싶은데|어디야|어디|있어|있나|해\s?줘|줘|요$/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!q) return go ? { type: 'go' } : { type: 'unknown' };
+    if (/추천|뭐|할\s?만/.test(q)) return { type: 'recommend' };
+    return { type: 'find', q, go };
+  }
+  function find(places, from, q) {
+    const words = [...new Set([q, q.replace(/(으로|까지|을|를|로|에|이|가)$/, ''), ...q.split(' ')])].filter(w => w.length > 1 || interest(w));
+    for (const w of words) {
+      const hit = places.filter(p => p.name.includes(w) || p.label.includes(w) || match(p, w))
+        .map(p => ({ p, d: distance(from, p), exact: p.name === w })).sort((a, b) => b.exact - a.exact || a.d - b.d)[0];
+      if (hit) return hit.p;
+    }
+    return null;
+  }
+
+  const api = { carLinks, toRoute, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
+})(this);

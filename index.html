@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>여기서 뭐 하지</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="지도. 누른 지점 근처의 활동을 추천합니다"></div>
+<button id="dim" type="button" aria-pressed="true">3D</button>
+<main>
+  <header>
+    <div>
+      <h1 id="place">지금 어디 계세요?</h1>
+      <p id="addr">내 위치를 찾거나, 지도에서 아무 곳이나 눌러 보세요.</p>
+    </div>
+    <button id="locate" type="button">내 위치</button>
+  </header>
+  <form id="askForm">
+    <button id="mic" type="button" aria-pressed="false">말하기</button>
+    <input id="ask" autocomplete="off" aria-label="말할 내용을 글로 입력" placeholder="예: 가까운 카페 안내해 줘">
+    <button id="sound" type="button" aria-pressed="true">소리 켬</button>
+  </form>
+  <p id="reply" role="status" hidden></p>
+  <p id="car" hidden>차로 가기(카플레이): <a id="carApple" target="_blank" rel="noopener">애플 지도</a> <a id="carKakao" target="_blank" rel="noopener">카카오맵</a></p>
+  <section id="guide" hidden>
+    <h2 id="guideStep"></h2>
+    <p id="guideLeft"></p>
+    <div><button id="preview" type="button">3D로 미리 보기</button><button id="follow" type="button">내 위치 따라가기</button><a id="kakao" target="_blank" rel="noopener">카카오맵</a><button id="stop" type="button">안내 끝</button></div>
+  </section>
+  <p id="status" role="status" hidden></p>
+  <button id="retry" type="button" hidden>다시 불러오기</button>
+  <section id="likeBox">
+    <h2>내 관심사</h2>
+    <p id="likeHint">고른 관심사와 맞는 곳을 먼저 추천합니다.</p>
+    <div id="likes" role="group" aria-label="내 관심사"></div>
+    <form id="likeForm"><input id="likeText" maxlength="20" autocomplete="off" aria-label="관심사 직접 입력" placeholder="직접 입력 (예: 테니스, 한옥)"><button type="submit">추가</button></form>
+  </section>
+  <div id="filters" hidden>
+    <div id="kinds" role="group" aria-label="활동 종류"></div>
+    <label>반경 <select id="radius"><option value="300">300m</option><option value="500" selected>500m</option><option value="1000">1km</option></select></label>
+  </div>
+  <section id="recBox" hidden><h2 id="recTitle">추천 활동</h2><ol id="recs"></ol><div id="missing"></div></section>
+  <section id="nearBox" hidden><h2>주변 건물·장소</h2><ul id="near"></ul></section>
+  <footer>내 위치 또는 누른 지점의 좌표는 주변 정보를 찾기 위해 OpenStreetMap 서비스(Nominatim, Overpass)로 전송되고, 지도는 OpenFreeMap에서 받습니다. 길 안내를 시작하면 출발지와 목적지 좌표가 FOSSGIS 경로 서버로 전송됩니다. 말하기를 누르면 음성은 브라우저 제공사(구글·애플 등)의 인식 서비스로 전송될 수 있습니다. 안내 경로는 실제 통행 여건과 다를 수 있으니 주변과 신호를 먼저 살피세요. 3D 높이는 등록된 자료 기준이라 실제와 다를 수 있습니다. 이 앱은 위치를 저장하지 않으며, 관심사는 이 기기의 브라우저에만 저장하고 전송하지 않습니다. 영업 여부는 방문 전에 확인하세요.</footer>
+</main>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

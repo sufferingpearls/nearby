@@ -1,0 +1,63 @@
+const assert = require('assert'), C = require('../core.js');
+const o = { lat: 37.5663, lon: 126.9779 };
+const n = (id, dLat, dLon, tags) => ({ type: 'node', id, lat: o.lat + dLat, lon: o.lon + dLon, tags });
+assert(Math.abs(C.distance(o, { lat: o.lat + 0.001, lon: o.lon }) - 111) < 1);
+assert.equal(C.direction(o, { lat: o.lat, lon: o.lon + .001 }), '동쪽');
+assert.equal(C.direction(o, { lat: o.lat - .001, lon: o.lon }), '남쪽');
+const ps = C.parse({ elements: [
+  n(1, .001, 0, { amenity: 'cafe', name: '가까운카페' }), n(2, .002, 0, { amenity: 'cafe', name: '먼카페' }),
+  n(3, .002, 0, { amenity: 'restaurant', name: '식당' }), n(4, .001, 0, { shop: 'convenience' }),
+  n(5, 0, .001, { leisure: 'park', access: 'private', name: '사유지' }), n(6, 0, .001, { building: 'yes' }),
+  { type: 'way', id: 7, center: { lat: o.lat, lon: o.lon + .0005 }, tags: { building: 'yes', name: '빌딩' } },
+  n(8, .00101, 0, { amenity: 'cafe', name: '가까운카페' }), n(9, .009, 0, { leisure: 'park', name: '먼공원' }),
+] });
+assert.deepEqual(ps.map(p => p.id), ['node1', 'node2', 'node3', 'node4', 'way7', 'node9']);
+const r = (hour, x = {}) => C.recommend(ps, o, { hour, ...x }).map(x => x.p.name);
+assert.equal(r(12)[0], '식당');
+assert.equal(r(15)[0], '가까운카페');
+assert.equal(r(1)[0], '편의점');               // 자정을 넘는 시간대
+assert(!r(15).includes('먼카페'));              // 종류별 하나
+assert.deepEqual(r(15, { group: 'eat' }), ['가까운카페', '먼카페', '식당']);
+assert(!r(9).includes('먼공원'));               // 반경 밖
+assert(!r(15, { exclude: 'node1' }).includes('가까운카페'));
+assert.equal(C.nearby(ps, o, 500)[0].p.name, '빌딩');
+assert.equal(C.hoursText('Mo-Fr 09:00-18:00; PH off'), '월-금 09:00-18:00; 공휴일 휴무');
+const g = C.ring(o, 100, .1).geometry, m = C.middle(g);
+assert(g.coordinates[0].every(([lon, lat]) => Math.abs(C.distance(o, { lat, lon }) - 100) < 1));
+assert(C.distance(o, m) < 1);
+// 관심사: 시간대가 맞지 않아도 앞에 오고 이유가 남는다
+const liked = C.recommend(ps, o, { hour: 12, likes: ['카페'] });
+assert.deepEqual(liked.slice(0, 2).map(x => x.p.name), ['가까운카페', '먼카페']);
+assert.deepEqual(liked[0].likes, ['카페']);
+assert.equal(C.recommend(ps, o, { hour: 12, likes: ['빌딩'] })[0].p.name, '빌딩'); // 이름으로 찾기
+const pt = (x, sub, name, cls) => ({ geometry: { type: 'Point', coordinates: [o.lon + x, o.lat] }, properties: { class: cls || sub, subclass: sub, name } });
+const tp = C.fromTiles([pt(0, 'cafe', '가'), pt(.001, 'tennis', '나', 'pitch'), pt(.001, 'station', '역', 'railway'), pt(.001, 'pitch', '코트')]);
+assert.deepEqual(tp.map(p => p.label), ['카페', '지하철역', '운동시설']);
+const [court] = C.parse({ elements: [n(20, 0, 0, { leisure: 'pitch', sport: 'tennis;soccer' })] });
+assert(C.match(court, '테니스') && !C.match(court, '농구'));
+// 길 안내
+const line = [[0, 0], [0, .001], [.001, .001]].map(([x, y]) => [o.lon + x, o.lat + y]);
+const rt = C.toRoute({ code: 'Ok', routes: [{ geometry: { coordinates: line }, legs: [{ steps: [
+  { distance: 111, name: '세종대로', maneuver: { type: 'depart' } }, { distance: 88, name: '', maneuver: { type: 'turn', modifier: 'right' } }, { distance: 0, name: '', maneuver: { type: 'arrive' } }] }] }] });
+assert.deepEqual(rt.steps.map(s => s.text), ['세종대로 방향으로 출발하세요', '오른쪽으로 가세요', '목적지에 도착합니다']);
+let g1 = C.progress(rt, { lat: o.lat + .0005, lon: o.lon + .0001 });
+assert(g1.next === 1 && Math.abs(g1.along - 55) < 2 && Math.abs(g1.off - 9) < 1);
+g1 = C.progress(rt, { lat: o.lat + .001, lon: o.lon + .0005 }, 110);
+assert(g1.next === 2 && Math.abs(g1.left - 44) < 2);
+assert(Math.abs(C.bearing(C.pointAt(rt, 120), C.pointAt(rt, 180)) - 90) < 1);
+assert.throws(() => C.toRoute({ code: 'NoRoute' }));
+// 말로 하는 명령
+const cmd = t => { const c = C.command(t); return [c.type, c.q ?? c.name ?? c.n ?? c.flat, c.go ?? c.off].filter(x => x !== undefined).join(); };
+for (const [t, want] of [['가까운 카페 안내해 줘', 'find,카페,true'], ['서울도서관으로 가자', 'find,서울도서관으로,true'], ['근처 약국 어디야?', 'find,약국,false'],
+  ['커피 마시고 싶어', 'find,커피,false'], ['추천해 줘', 'recommend'], ['여기서 뭐 하지', 'recommend'], ['2번 안내해 줘', 'pick,1,true'], ['첫 번째', 'pick,0,false'],
+  ['안내 시작', 'go'], ['안내 그만', 'stop'], ['여기 어디야', 'where'], ['3D로 보여줘', 'dim,false'], ['2D', 'dim,true'], ['관심사에 사진 추가해 줘', 'like,사진,false'], ['관심사에서 커피 빼 줘', 'like,커피,true'], ['길 미리 보여줘', 'preview']])
+  assert.equal(cmd(t), want, t);
+for (const t of ['덕수궁 차로 안내해 줘', '카플레이 덕수궁', '덕수궁 운전해서 가자']) {
+  const c = C.command(t); assert(c.car && c.go && c.type === 'find' && c.q === '덕수궁', t + JSON.stringify(c));
+}
+assert.equal(C.command('카플레이로').type, 'go');
+assert.equal(C.carLinks({ lat: 1, lon: 2, name: 'a,b' }).kakao, 'https://map.kakao.com/link/to/a%20b,1,2');
+assert.equal(C.find(ps, o, '식당으로').name, '식당');
+assert.equal(C.find(ps, o, '커피').name, '가까운카페');
+assert.equal(C.find(ps, o, '수족관'), null);
+console.log('ok');
