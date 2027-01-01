@@ -88,4 +88,13 @@ const H = require('../here.js'), here = { lat: 37.5, lon: 127 };
 assert.equal(H.side(here, { lat: 37.5, lon: 127.01 }, 0), '오른쪽'); assert.equal(H.side(here, { lat: 37.5, lon: 127.01 }, 180), '왼쪽'); assert.equal(H.side(here, { lat: 37.51, lon: 127 }, 0), '앞쪽'); assert.equal(H.side(here, here, null), '');
 assert.equal(H.brief('숭례문(崇禮門, 영어: Sungnyemun (Gate))은 조선의 수도였던 한양의 4대문 중의 하나이다. 1398년에 세웠다. 세 번째 문장이다.'), '숭례문은 조선의 수도였던 한양의 4대문 중의 하나이다. 1398년에 세웠다.');
 assert.equal(H.facility('기름 넣을 데 있어'), '주유소');
+for (const [q, type, name] of [['집으로 가자', 'base', '집'], ['집', 'base', '집'], ['회사', 'base', '회사'], ['퇴근하자', 'base', '집'], ['여기를 집으로 등록해 줘', 'mark', '집'], ['지금 위치 회사로 저장', 'mark', '회사']]) assert.deepEqual(C.command(q), { type, name }, q);
+for (const q of ['휴게소 어디야', '졸려', '쉴 곳 있어?']) assert.equal(C.command(q).about, 'rest', q);
+assert.equal(C.command('안성휴게소까지 가자').type, 'find');
+{
+  const st = {}; let due = 0, t = 1e9;
+  for (let i = 0; i <= 7300; i++, t += 1000) due += C.driving(st, true, t); assert.equal(due, 1);
+  for (let i = 0; i < 1800; i++, t += 1000) due += C.driving(st, true, t); assert.equal(due, 2);
+  for (let i = 0; i < 700; i++, t += 1000) C.driving(st, false, t); assert.equal(st.sum, 0); assert.equal(C.driving(st, true, t + 9e6), false);
+}
 console.log('ok');

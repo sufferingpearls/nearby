@@ -250,8 +250,19 @@
     const d = distance(last, now), v = d / s;
     return d < Math.max(3, now.acc / 2) ? (s >= 3 || v < 3 ? 0 : null) : v > 60 ? null : v;
   }
+  // 쉬지 않고 운전한 시간(ms)을 센다. 10분 넘게 서 있거나 앱이 꺼져 있었으면 처음부터. 2시간이 되면, 그 뒤로는 30분마다 due.
+  function driving(st, moving, now) {
+    const gap = st.last ? now - st.last : 0;
+    st.last = now;
+    if (gap > 600000) Object.assign(st, { sum: 0, told: 0, stop: 0 });
+    if (moving) { st.stop = 0; if (gap < 60000) st.sum = (st.sum || 0) + gap; } else if (now - (st.stop ||= now) >= 600000) Object.assign(st, { sum: 0, told: 0 });
+    const due = moving && st.sum >= 7200000 && st.sum - (st.told || -1e9) >= 1800000;
+    if (due) st.told = st.sum;
+    return due;
+  }
   // 운전 중에 묻는 말. 길 찾기 명령보다 먼저 살핀다.
   const ASK = [
+    ['rest', /^(?!.*까지).*(휴게소|쉼터|쉬(어|고)|쉴\s?(곳|데)|졸(려|음|린)|피곤)/],
     ['limit', /제한\s?속도|속도\s?제한/],
     ['speed', /(?<!제한\s?)속도|시속|몇\s?킬로(?=로|야|지|니|냐)/],
     ['cctv', /씨\s?씨\s?티\s?비|시\s?시\s?티\s?비|씨시티비|cctv/i],
@@ -269,6 +280,10 @@
       const by = /줄여|작게|낮춰|낮게|크다|큰데|너무\s?커|시끄/.test(text) ? -1 : /키워|크게|높여|안\s?들|작다|작아/.test(text) ? 1 : 0;
       if (by) return { type: 'volume', by };
     }
+    const mark = text.match(/(?:여기|지금|현재).*?(집|회사)(?:으로|로)\s*(?:등록|저장|설정|해)/);
+    if (mark) return { type: 'mark', name: mark[1] };
+    const base = text.trim().match(/^(?:이제\s?|우리\s?)?(집|회사)(?:으로|까지|에|로)?\s*(?:가자|갈래|가고\s?싶어|가줘|안내.*|데려.*|출발)?[.!?]?$/);
+    if (base || /퇴근|출근/.test(text)) return { type: 'base', name: base?.[1] || (/퇴근/.test(text) ? '집' : '회사') };
     // 가는 중에 길이나 목적지를 바꾼다
     const turn = text.match(/(?:목적지|도착지)(?:를|을|는)?\s*(.+?)\s*(?:으로|로)?\s*(?:바꿔|변경|바꾸|바꿀|수정)/);
     if (turn) return { type: 'trip', from: '', to: turn[1].replace(/(으로|로)$/, '').trim(), brief: false };
@@ -332,6 +347,6 @@
     const score = v => (/natural|neural|online/i.test(v.name) ? 50 : 0) + (/premium|프리미엄/i.test(v.name + v.voiceURI) ? 45 : 0) + (/enhanced|고품질|향상/i.test(v.name + v.voiceURI) ? 40 : 0) + (/siri/i.test(v.name + v.voiceURI) ? 35 : 0) + (/google/i.test(v.name) ? 30 : 0) + (/yuna|유나|sunhi|injoon|hyunsu/i.test(v.name) ? 10 : 0) - (/compact|eloquence|espeak|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/i.test(v.name + v.voiceURI) ? 40 : 0);
     return list.filter(v => /^ko/i.test(v.lang)).sort((a, b) => score(b) - score(a));
   }
-  const api = { spoken, speedOf, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

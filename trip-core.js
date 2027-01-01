@@ -223,6 +223,17 @@
     return { years: by(rows, 3).sort((a, b) => a[0] - b[0]), types: by(rows, 2).sort((a, b) => b[1] - a[1]) };
   }
 
+  // 경로에서 들를 수 있는 휴게소·졸음쉼터. 우리나라는 진행 방향 오른쪽에 있는 것만 들어갈 수 있다.
+  function rests(rows, route) {
+    const out = [];
+    for (const [lat, lon, full, name] of rows) {
+      const p = { lat, lon }, n = nearest(route, p, 450);
+      if (!n) continue;
+      const turn = (C.bearing(C.pointAt(route, n.along), p) - C.bearing(C.pointAt(route, n.along - 40), C.pointAt(route, n.along + 40)) + 540) % 360 - 180;
+      if (turn > 0) out.push({ name: name.replace(/\s*[(（]?[가-힣]+\s?방향[)）]?$/, '') || (full ? '휴게소' : '졸음쉼터'), full: !!full, along: n.along, lat, lon });
+    }
+    return out.sort((a, b) => a.along - b.along || b.full - a.full).filter((r, i, all) => !all.slice(0, i).some(o => r.along - o.along < 400 || (o.name === r.name && r.along - o.along < 2000)));
+  }
   const cameras = (list, route) => list.map(v => ({ v, n: nearest(route, v, 80) })).filter(x => x.n && /^https:/.test(x.v.url)).map(({ v, n }) => ({ name: v.name, url: v.url, along: n.along, lat: v.lat, lon: v.lon })).sort((a, b) => a.along - b.along);
   function events(list, route) {
     return list.map((e, i) => {
@@ -273,6 +284,6 @@
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
+  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, rests, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

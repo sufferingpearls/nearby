@@ -1,10 +1,10 @@
 // 지도 위의 경로, 이정표, 주의 구간. 무엇보다 먼저 보여야 하는 것만 그린다.
 (function (root) {
-  const COLOR = { route: '#1557d6', edge: '#ffffff', done: '#8b969b', warn: '#ffb400', danger: '#e0182d', sign: '#00624b' };
+  const COLOR = { route: '#0b5cff', edge: '#ffffff', done: '#9aa3b0', warn: '#ffb400', danger: '#e0182d', sign: '#12151c' };
   // 24×24 칸에 그린 화살표. 왼쪽은 오른쪽을 뒤집어 쓴다.
   const PATH = {
     straight: 'M12 21V4M5.5 10.5 12 4l6.5 6.5', slight: 'M8 21v-6.5L17 5.5M9.5 5H17.5V13', turn: 'M6.5 21V12.5a3.5 3.5 0 0 1 3.5-3.5H20M14 3l6 6-6 6',
-    sharp: 'M6.5 21V4.5L18 17M18.5 8.5V17.5H9.5', uturn: 'M6.5 21V9.5a5 5 0 0 1 10 0V18M11.5 13.5l5 5 5-5', arrive: 'M6 21V4h12l-3.5 4.5L18 13H6',
+    sharp: 'M6.5 21V4.5L18 17M18.5 8.5V17.5H9.5', uturn: 'M6.5 21V9.5a5 5 0 0 1 10 0V18M11.5 13.5l5 5 5-5', arrive: 'M6 21V4h12l-3.5 4.5L18 13H6', rest: 'M5 9h11v6.5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4ZM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3v2.5M12.5 3v2.5',
   };
   const shape = s => s.type === 'arrive' ? ['arrive', false] : [/uturn/.test(s.modifier) ? 'uturn' : /sharp/.test(s.modifier) ? 'sharp' : /slight/.test(s.modifier) ? 'slight' : /left|right/.test(s.modifier) ? 'turn' : 'straight', /left|uturn/.test(s.modifier || '')];
   function arrow(s) {
@@ -30,8 +30,8 @@
       if (flip) { g.translate(20, 0); g.scale(-1, 1); }
       g.scale(20 / 24, 20 / 24); g.strokeStyle = '#fff'; g.lineWidth = 3.4; g.stroke(new Path2D(PATH[k]));
     }), { pixelRatio: 2 });
-    for (const [name, fill] of [['plate', COLOR.sign], ['plate-end', '#1b1e1f']]) map.addImage(name, canvas(40, 30, g => {
-      box(g, 0, 0, 40, 30, 7, '#fff'); box(g, 1.5, 1.5, 37, 27, 5.5, fill); box(g, 3, 3, 34, 24, 4.5, '#fff'); box(g, 4.2, 4.2, 31.6, 21.6, 3.5, fill);
+    for (const [name, fill] of [['plate', COLOR.sign], ['plate-end', COLOR.route]]) map.addImage(name, canvas(40, 30, g => {
+      box(g, 0, 0, 40, 30, 10, '#ffffffd0'); box(g, 1.5, 1.5, 37, 27, 8.5, fill);
     }), { pixelRatio: 2, stretchX: [[20, 60]], stretchY: [[20, 40]], content: [18, 10, 62, 42] });
     for (const [name, fill, edge, ink] of [['warn-3', COLOR.danger, COLOR.danger, '#fff'], ['warn-2', '#ffc61a', '#cf1f2e', '#1b1e1f']]) map.addImage(name, canvas(36, 33, g => {
       const t = new Path2D('M18 5 32 28.5H4Z');
@@ -82,10 +82,18 @@
     set(map, 'r-alt', (nav.choices || []).filter(c => !c.now).map(c => line(c.route.pts)));
     set(map, 'r-done', at > 0 ? [line(T.slice(route, 0, at))] : []);
     set(map, 'r-caution', spans(items, mode, route.total).filter(s => s.to > at).map(s => line(T.slice(route, Math.max(at, s.from), s.to), { level: s.level })));
-    set(map, 'r-signs', signs(route, nav.to.name, nav.from?.name).filter(s => s.at >= at && !(s.at === 0 && along)).map(({ at, ...s }) => point(C.pointAt(route, at), s)));
+    const rests = (nav.rests || []).filter(r => r.full).map(r => ({ at: r.along, arrow: 'arrow-rest-false', name: r.name, end: false, rank: 6 }));
+    set(map, 'r-signs', [...signs(route, nav.to.name, nav.from?.name), ...rests].filter(s => s.at >= at && !(s.at === 0 && along)).map(({ at, ...s }) => point(C.pointAt(route, at), s)));
     // 갈림길 주의는 그 자리의 이정표와 길 색으로 보이므로 삼각형을 겹쳐 그리지 않는다.
     set(map, 'r-warn', items.filter(i => i.level > 1 && i.along >= at - 20 && !i.move).map(i => point(i, { level: i.level, name: i.title.replace(/^사고다발지: .*/, '사고다발지'), id: i.id })));
   }
-  const api = { init, draw, spans, signs, shape, arrow, COLOR };
+  // 밤에는 흰 테두리와 이름표 둘레를 어둡게 바꾼다.
+  function theme(map, dark) {
+    const p = (id, k, v) => map.getLayer(id) && map.setPaintProperty(id, k, v);
+    p('r-edge', 'line-color', dark ? '#0a1633' : COLOR.edge); p('r-alt-edge', 'line-color', dark ? '#0a0c10' : '#fff'); p('r-done', 'line-color', dark ? '#4a5261' : COLOR.done);
+    p('r-line', 'line-color', dark ? '#3d82ff' : COLOR.route);
+    p('r-warn', 'text-color', dark ? '#fff' : '#0a0c10'); p('r-warn', 'text-halo-color', dark ? '#0a0c10' : '#fff');
+  }
+  const api = { init, theme, draw, spans, signs, shape, arrow, COLOR };
   if (typeof module !== 'undefined') module.exports = api; else root.RouteMap = api;
 })(this);
