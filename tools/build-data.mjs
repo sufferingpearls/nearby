@@ -30,7 +30,7 @@ export function compact(records) {
     if (!(v[0] > 32 && v[0] < 39.5 && v[1] > 124 && v[1] < 132.5 && v[3] > 2000 && v[5] > 0)) { skipped++; continue; }
     v[0] = +v[0].toFixed(5); v[1] = +v[1].toFixed(5);
     // 지점명 앞의 시도·시군구는 덜어 내고 짧게 남긴다.
-    v[4] = (v[4].match(/\(([^)]+)\)/)?.[1] || v[4].split(' ').slice(2).join(' ') || v[4]).slice(0, 40);
+    v[4] = (v[4].match(/\((.+)\)\s*$/)?.[1] || v[4].split(' ').slice(2).join(' ') || v[4]).replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
     (cells[`${Math.floor(v[0] * 2)}_${Math.floor(v[1] * 2)}`] ||= []).push(v); years.add(v[3]); count++;
   }
   if (!count) throw new Error('쓸 수 있는 행이 없습니다.');

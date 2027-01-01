@@ -30,6 +30,8 @@ const acc = T.accidents([[p.lat, p.lon, '보행어린이', 2023, '가', 3, 4, 0,
 assert.equal(acc.length, 1);
 assert(/2023~2024년/.test(acc[0].text) && /사고 8건, 사상자 9명, 사망 1명/.test(acc[0].text) && acc[0].level === 3);
 assert.deepEqual(T.history(acc).years, [[2023, 3], [2024, 5]]);
+const old = [[p.lat, p.lon, '자전거', 2012, '가', 5, 5, 1, 2]];
+assert.equal(T.accidents(old, route, 2025)[0].level, 1); assert.equal(T.accidents([], route).length, 0);
 assert(T.cells(route).includes(T.cellOf(37.5, 127)));
 // 묶기, 순서, 접근 경고
 const m = T.merge([...osm, { ...osm[0], id: 'x', along: osm[0].along + 30 }]);

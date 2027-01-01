@@ -1,6 +1,6 @@
 // 경로 브리핑 화면: 자료 모으기, 3D로 미리 둘러보기, 이동 중 접근 경고, 사진, 통계
 function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
-  const T = TripCore, CHUNK = 20000;
+  const T = TripCore, CHUNK = 10000, FIRST = 30000;
   const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/events.json';
   let cur = null, marks = [], tour = null, photos = new Map(), photoQueue = Promise.resolve();
 
@@ -13,7 +13,11 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     add(c, T.junctions(route, mode));
     $('brief').hidden = false;
     c.ready = Promise.all([
-      safe('길 위 시설', hazards(c, along)),
+      safe('길 위 시설', hazards(c, along).then(async s => {
+        // 브리핑을 위해 앞 30km까지는 이어서 받는다. 중간에 막히면 받은 데까지만 쓴다.
+        while (cur === c && c.upto < Math.min(c.route.total, along + FIRST)) { try { s = await hazards(c, c.upto); } catch { break; } }
+        return s;
+      })),
       safe('사고다발지 이력', history(c, signal)),
       safe('실시간 공사·사고', live(c, signal)),
       safe('실시간 날씨', weather(c, signal)),
@@ -21,13 +25,16 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     draw();
     return c.ready;
   }
-  // 긴 경로는 20km씩 나눠 받는다. 이동하면 다음 구간을 이어 받는다.
+  // 긴 경로는 10km씩 나눠 받는다. 이동하면 다음 구간을 이어 받는다.
   async function hazards(c, from) {
-    const to = Math.min(c.route.total, from + CHUNK), before = c.raw.length;
+    const to = Math.min(c.route.total, from + CHUNK);
     c.upto = to;
-    const j = await overpass(T.hazardQuery(c.route, c.mode, from, to), c.nav.ctrl.signal);
+    c.nextTry = Infinity;
+    let j;
+    try { j = await overpass(T.hazardQuery(c.route, c.mode, from, to), c.nav.ctrl.signal); } catch (e) { c.upto = from; c.nextTry = Date.now() + 60000; throw e; } // 이동 중이면 1분 뒤 같은 구간을 다시 받는다
+    c.nextTry = 0;
     add(c, T.fromOsm(j, c.route, c.mode).filter(i => !c.raw.some(r => r.id === i.id)));
-    return `${c.raw.length - before}건${to < c.route.total ? ` (앞 ${T.len(to)}까지)` : ''}`;
+    return `${c.raw.filter(i => i.source === 'OpenStreetMap').length}건${to < c.route.total ? ` (앞 ${T.len(to)}까지)` : ''}`;
   }
   const missing = note => Object.assign(new Error(note), { note });
   async function history(c, signal) {
@@ -35,7 +42,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     if (meta.status === 404) throw missing('자료 연결 전');
     const info = await meta.json(), rows = [];
     for (const cell of T.cells(c.route).filter(x => info.cells.includes(x))) rows.push(...await getJSON(`data/${cell}.json`, {}, 15000, signal));
-    const found = T.accidents(rows, c.route);
+    const found = T.accidents(rows, c.route, info.years[info.years.length - 1]);
     c.years = info.years;
     add(c, found);
     return `${found.length}곳 (${info.years[0]}~${info.years[info.years.length - 1]}년 자료)`;
@@ -89,11 +96,12 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   const bars = (rows, unit) => { const max = Math.max(...rows.map(r => r[1])); return el('dl', { className: 'bars' }, ...rows.flatMap(([k, n]) => [el('dt', { textContent: k }), el('dd', { title: `${k}: ${n}${unit}` }, Object.assign(el('i'), { style: `width:${n / max * 70}%` }), el('b', { textContent: n + unit }))])); };
   function summary() {
     const { route, items, mode, weather: w, state } = cur, n = l => items.filter(i => i.level === l).length;
-    const top = [...T.counts(items.filter(i => i.level === 3)), ...T.counts(items.filter(i => i.level === 2))].slice(0, 5).map(([k, c]) => `${k} ${c}곳`).join(', ');
+    const kinds = l => T.counts(items.filter(i => i.level === l).map(i => ({ ...i, count: 1 }))).slice(0, 3).map(([k, c]) => `${k} ${c}곳`).join(', ');
+    const part = (name, l) => `${name} ${n(l)}곳${n(l) ? `(${kinds(l)})` : ''}`;
     const gaps = Object.entries(state).filter(([, s]) => /전$|못함|않음/.test(s)).map(([k]) => k);
     return [`${mode === 'car' ? '차로' : '걸어서'} ${meters(route.total)}, 약 ${Math.max(1, Math.round(route.duration / 60))}분입니다${mode === 'car' ? '. 교통 체증은 반영되지 않았습니다' : ''}`,
       w?.warn.length ? w.warn.join('. ') : '',
-      items.length ? `경고 ${n(3)}곳, 주의 ${n(2)}곳이 있습니다${top ? `. ${top}` : ''}` : '확인된 자료에는 위험 지점이 없습니다',
+      items.length ? `${part('경고', 3)}, ${part('주의', 2)}이 있습니다` : '확인된 자료에는 위험 지점이 없습니다',
       gaps.length ? `${gaps.join(', ')} 자료는 확인하지 못했습니다` : ''].filter(Boolean).join('. ') + '.';
   }
   function draw() {
@@ -103,7 +111,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     $('briefState').replaceChildren(...Object.entries(c.state).map(([k, s]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: s }))));
     const h = T.history(items), stats = [];
     if (items.length) stats.push(el('h3', { textContent: '이 경로의 주의 지점' }), bars(T.counts(items), '곳'));
-    if (h.years.length) stats.push(el('h3', { textContent: '주변 사고다발지의 연도별 사고' }), bars(h.years.map(([y, n]) => [y + '년', n]), '건'), el('h3', { textContent: '사고 유형별' }), bars(h.types, '건'), el('small', { textContent: '사고다발지로 집계된 사고만 센 값이며, 한 사고가 여러 유형에 들어갈 수 있습니다. 출처: 한국도로교통공단.' }));
+    if (h.years.length) stats.push(el('h3', { textContent: '주변 사고다발지의 연도별 사고' }), bars(h.years.map(([y, n]) => [y + '년', n]), '건'), el('h3', { textContent: '사고 유형별' }), bars(h.types, '건'), el('small', { textContent: '보행노인·보행어린이·스쿨존·자전거 사고다발지로 집계된 사고만 센 값이며(차량끼리의 사고는 제외), 한 사고가 여러 유형에 들어갈 수 있습니다. 출처: 한국도로교통공단.' }));
     $('briefStats').replaceChildren(...stats);
     $('briefList').replaceChildren(...items.map(i => {
       const box = el('div', { className: 'shot' });
@@ -161,7 +169,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   function move(along, speed = 0) {
     if (!cur) return;
     const c = cur, lead = c.mode === 'car' ? Math.max(250, Math.min(700, speed * 15)) : 60;
-    if (c.upto < c.route.total && c.upto - along < 5000) safe('길 위 시설', hazards(c, c.upto));
+    if (c.upto < c.route.total && c.upto - along < 5000 && Date.now() >= (c.nextTry || 0)) safe('길 위 시설', hazards(c, Math.max(c.upto, along)));
     $('ahead').replaceChildren(...T.ahead(c.items, along).slice(0, 3).map(i => el('li', {}, badge(i), `${i.along > along ? meters(i.along - along) + ' 앞' : '지금 구간'}: ${i.title}`)));
     // 가벼운 참고는 화면에만. 한꺼번에 겹치면 위험한 것부터 말한다.
     const near = T.ahead(c.items, along, lead).filter(i => i.level > 1 && !c.said.has(i.id)).sort((a, b) => b.level - a.level || a.along - b.along)[0];

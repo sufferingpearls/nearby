@@ -107,7 +107,7 @@
   // 공용 서버라 붐비면 504가 난다. 서버를 바꾸고 간격을 늘려 가며 네 번까지 시도한다.
   async function overpass(data, signal, ms = 25000) {
     let err;
-    for (const [url, wait] of [[OVERPASS[0], 0], [OVERPASS[1], 0], [OVERPASS[0], 3000], [OVERPASS[0], 6000]]) {
+    for (const [url, wait] of [[OVERPASS[0], 0], [OVERPASS[1], 0], [OVERPASS[0], 4000], [OVERPASS[0], 10000]]) {
       if (wait) await new Promise(f => setTimeout(f, wait));
       if (signal.aborted) break;
       try {
@@ -393,7 +393,7 @@
   async function geocode(text) {
     const b = map?.getBounds(), q = new URLSearchParams({ format: 'jsonv2', q: text, countrycodes: 'kr', limit: 1, 'accept-language': 'ko', ...(b && { viewbox: [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join() }) });
     const [r] = await getJSON('https://nominatim.openstreetmap.org/search?' + q, {}, 10000, new AbortController().signal);
-    return r ? { name: r.name || text, lat: +r.lat, lon: +r.lon, full: r.display_name } : null;
+    return r ? { name: text, lat: +r.lat, lon: +r.lon, full: r.display_name } : null;
   }
   async function plan(fromText, toText, mode) {
     $('tripFrom').value = fromText; $('tripTo').value = toText;

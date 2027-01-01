@@ -136,7 +136,7 @@
     return [...s];
   }
   // 행: [위도, 경도, 유형, 연도, 지점명, 사고, 사상자, 사망, 중상]. 가까운 지점은 묶어 여러 해의 이력으로 보여 준다.
-  function accidents(rows, route) {
+  function accidents(rows, route, latest = Math.max(...rows.map(r => r[3]))) {
     const hit = [], groups = [];
     for (const r of rows) { const n = nearest(route, { lat: r[0], lon: r[1] }, 100); if (n) hit.push({ r, along: n.along }); }
     hit.sort((a, b) => a.along - b.along);
@@ -146,9 +146,12 @@
     }
     const sum = (a, i) => a.reduce((t, r) => t + (r[i] || 0), 0), uniq = a => [...new Set(a)];
     return groups.map(g => {
+      // 등급은 최근 5년만 본다. 오래전에만 집계된 곳은 참고로 낮춘다.
+      const recent = g.rows.filter(r => r[3] > latest - 5), level = sum(recent, 7) || sum(recent, 5) >= 20 ? 3 : recent.length ? 2 : 1;
       const years = uniq(g.rows.map(r => r[3])).sort(), dead = sum(g.rows, 7), types = uniq(g.rows.map(r => r[2]));
-      return { id: 'a' + g.rows[0].slice(0, 2), kind: '사고다발지', level: dead ? 3 : 2, title: `사고다발지: ${g.rows[0][4]}`, along: g.along, ...C.pointAt(route, g.along), rows: g.rows,
-        text: `${years.length > 1 ? `${years[0]}~${years[years.length - 1]}년` : years[0] + '년'} ${types.join(', ')} 사고다발지로 집계된 곳입니다. 사고 ${sum(g.rows, 5)}건, 사상자 ${sum(g.rows, 6)}명${dead ? `, 사망 ${dead}명` : ''}(유형별 합산).`, source: '한국도로교통공단' };
+      return { id: 'a' + g.rows[0].slice(0, 2), kind: '사고다발지', level, title: `사고다발지: ${(recent[0] || g.rows[0])[4]}`, along: g.along, ...C.pointAt(route, g.along), rows: g.rows,
+        text: `${years.length > 1 ? `${years[0]}~${years[years.length - 1]}년` : years[0] + '년'} ${types.join(', ')} 사고다발지로 집계된 곳입니다. 사고 ${sum(g.rows, 5)}건, 사상자 ${sum(g.rows, 6)}명${dead ? `, 사망 ${dead}명` : ''}(유형별 합산).${recent.length ? '' : ' 최근 5년에는 집계되지 않았습니다.'}`,
+        say: `${types.join(', ')} 사고가 잦은 곳입니다${sum(recent, 7) ? `. 최근 5년 사망 ${sum(recent, 7)}명` : ''}.`, source: '한국도로교통공단' };
     });
   }
   function history(items) {
