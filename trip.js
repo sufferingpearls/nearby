@@ -2,6 +2,7 @@
 function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   const T = TripCore, CHUNK = 10000, FIRST = 30000;
   const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/events.json';
+  const levels = new Set([3, 2]); // 목록에 보일 등급
   let cur = null, marks = [], tour = null, photos = new Map(), photoQueue = Promise.resolve();
 
   const safe = (name, job) => { const c = cur; c.state[name] = '확인 중'; draw(); return job.then(s => { c.state[name] = s; }, e => { if (e?.name !== 'AbortError') c.state[name] = e?.note || '불러오지 못함'; }).then(() => { if (cur === c) draw(); }); };
@@ -9,7 +10,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
 
   function load(nav, along = 0) {
     clear();
-    const { route, mode } = nav, signal = nav.ctrl.signal, c = cur = { nav, route, mode, raw: [], items: [], state: {}, said: new Set(), upto: 0, weather: null, lastSaid: 0 };
+    const { route, mode } = nav, signal = nav.ctrl.signal, c = cur = { nav, route, mode, raw: [], items: [], state: {}, said: new Set(), open: new Set(), upto: 0, weather: null, lastSaid: 0 };
     add(c, T.junctions(route, mode));
     $('brief').hidden = false;
     c.ready = Promise.all([
@@ -94,11 +95,12 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   const LV = ['', '참고', '주의', '경고'];
   const badge = i => el('span', { className: 'lv lv' + i.level, textContent: LV[i.level] });
   const bars = (rows, unit) => { const max = Math.max(...rows.map(r => r[1])); return el('dl', { className: 'bars' }, ...rows.flatMap(([k, n]) => [el('dt', { textContent: k }), el('dd', { title: `${k}: ${n}${unit}` }, Object.assign(el('i'), { style: `width:${n / max * 70}%` }), el('b', { textContent: n + unit }))])); };
+  const missed = c => Object.entries(c.state).filter(([, s]) => /전$|못함|않음/.test(s)).map(([k]) => k);
   function summary() {
-    const { route, items, mode, weather: w, state } = cur, n = l => items.filter(i => i.level === l).length;
+    const { route, items, mode, weather: w } = cur, n = l => items.filter(i => i.level === l).length;
     const kinds = l => T.counts(items.filter(i => i.level === l).map(i => ({ ...i, count: 1 }))).slice(0, 3).map(([k, c]) => `${k} ${c}곳`).join(', ');
     const part = (name, l) => `${name} ${n(l)}곳${n(l) ? `(${kinds(l)})` : ''}`;
-    const gaps = Object.entries(state).filter(([, s]) => /전$|못함|않음/.test(s)).map(([k]) => k);
+    const gaps = missed(cur);
     return [`${mode === 'car' ? '차로' : '걸어서'} ${meters(route.total)}, 약 ${Math.max(1, Math.round(route.duration / 60))}분입니다${mode === 'car' ? '. 교통 체증은 반영되지 않았습니다' : ''}`,
       w?.warn.length ? w.warn.join('. ') : '',
       items.length ? `${part('경고', 3)}, ${part('주의', 2)}이 있습니다` : '확인된 자료에는 위험 지점이 없습니다',
@@ -107,17 +109,25 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   function draw() {
     if (!cur) return;
     const c = cur, { items } = c;
-    $('briefSum').textContent = summary();
+    $('briefLevels').replaceChildren(...[3, 2, 1].map(l => el('button', { type: 'button', ariaPressed: String(levels.has(l)), onclick: () => { levels.has(l) ? levels.delete(l) : levels.add(l); draw(); } }, el('span', { className: 'lv lv' + l, ariaHidden: 'true' }), el('b', { textContent: items.filter(i => i.level === l).length }), el('small', { textContent: LV[l] }))));
+    const gaps = missed(c);
+    $('briefSum').textContent = c.weather?.warn.length ? c.weather.warn.join('. ') + '.' : '';
+    $('briefSum').hidden = !c.weather?.warn.length;
+    $('briefGaps').textContent = Object.values(c.state).includes('확인 중') ? '확인 중' : gaps.length ? `${gaps.length}가지를 확인하지 못함` : '모두 확인함';
     $('briefState').replaceChildren(...Object.entries(c.state).map(([k, s]) => el('li', {}, el('span', { textContent: k }), el('b', { textContent: s }))));
     const h = T.history(items), stats = [];
     if (items.length) stats.push(el('h3', { textContent: '이 경로의 주의 지점' }), bars(T.counts(items), '곳'));
     if (h.years.length) stats.push(el('h3', { textContent: '주변 사고다발지의 연도별 사고' }), bars(h.years.map(([y, n]) => [y + '년', n]), '건'), el('h3', { textContent: '사고 유형별' }), bars(h.types, '건'), el('small', { textContent: '보행노인·보행어린이·스쿨존·자전거 사고다발지로 집계된 사고만 센 값이며(차량끼리의 사고는 제외), 한 사고가 여러 유형에 들어갈 수 있습니다. 출처: 한국도로교통공단.' }));
     $('briefStats').replaceChildren(...stats);
-    $('briefList').replaceChildren(...items.map(i => {
+    const shown = items.filter(i => levels.has(i.level));
+    $('briefList').replaceChildren(...shown.map(i => {
       const box = el('div', { className: 'shot' });
-      return el('li', {}, el('div', {}, badge(i), el('b', { textContent: i.title + (i.count > 1 ? ` ${i.count}곳` : '') }), el('small', { textContent: `출발 후 ${T.len(i.along)} · ${i.source}` }), el('p', { textContent: i.text }),
-        el('div', { className: 'row' }, el('button', { type: 'button', textContent: '3D로 보기', onclick: () => { stopTour(); look(i); } }), el('button', { type: 'button', textContent: '사진', onclick: () => showPhoto(i, box) })), box));
+      const d = el('details', { open: c.open.has(i.id), ontoggle: e => c.open[e.target.open ? 'add' : 'delete'](i.id) },
+        el('summary', {}, badge(i), el('b', { textContent: i.title + (i.count > 1 ? ` ${i.count}곳` : '') }), el('small', { textContent: T.len(i.along) })),
+        el('p', { textContent: i.text }), el('div', { className: 'row' }, el('button', { type: 'button', textContent: '3D로 보기', onclick: () => { stopTour(); look(i); } }), el('button', { type: 'button', textContent: '사진', onclick: () => showPhoto(i, box) }), el('small', { textContent: i.source })), box);
+      return el('li', {}, d);
     }));
+    if (!shown.length) $('briefList').append(el('li', { className: 'empty', textContent: items.length ? '위에서 등급을 눌러 목록을 펼치세요.' : '확인된 자료에는 위험 지점이 없습니다.' }));
     for (const m of marks) m.remove();
     marks = map ? T.key(items, 80).map(i => new maplibregl.Marker({ element: el('button', { type: 'button', className: 'haz lv' + i.level, textContent: '!', title: i.title, ariaLabel: `${LV[i.level]}: ${i.title}`, onclick: e => { e.stopPropagation(); stopTour(); look(i); card(i); } }) }).setLngLat([i.lon, i.lat]).addTo(map)) : [];
   }
@@ -145,7 +155,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
     $('briefGo').textContent = '브리핑 다시 듣기';
     c.nav.follow = false;
     const stops = T.key(c.items);
-    if (map) { const b = new maplibregl.LngLatBounds(); c.route.pts.forEach(p => b.extend([p.lon, p.lat])); map.fitBounds(b, { padding: 50, pitch: 40, duration: 1500 }); }
+    fit(c.route);
     await say(me, `${c.nav.to.name}까지 경로 브리핑입니다. ${summary()}`);
     while (tour === me && me.at < stops.length) {
       me.moved = false;
@@ -162,6 +172,16 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   }
   // 말이 끝나거나 이전·다음을 누르면 풀린다.
   const say = (me, text) => Promise.race([speech(text), new Promise(r => { me.go = r; })]);
+  // 메뉴판 크기가 정해진 뒤 경로 전체가 보이게 맞춘다. 아래쪽에는 말풍선 자리를 남긴다.
+  function fit(route) {
+    if (map) setTimeout(() => {
+      if (cur?.route !== route || cur.nav.live || tour) return;
+      map.resize();
+      const h = map.getContainer().clientHeight, pad = Math.min(50, h * .12), b = new maplibregl.LngLatBounds();
+      route.pts.forEach(p => b.extend([p.lon, p.lat]));
+      map.fitBounds(b, { padding: { left: innerWidth >= 800 ? 470 : pad, right: pad, top: h > 380 ? 70 : pad, bottom: h > 380 ? 110 : pad }, pitch: 30, duration: 1000 });
+    }, 200);
+  }
   function stopTour() { const on = tour; tour = null; on?.go?.(); if (on) window.speechSynthesis?.cancel(); $('tour').hidden = true; $('card').hidden = true; $('briefGo').textContent = '3D 브리핑 시작'; }
   const jump = d => { if (tour) { tour.at = Math.max(0, tour.at + d); tour.moved = true; tour.go?.(); } };
 
@@ -197,5 +217,5 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters }) {
   $('tourNext').onclick = () => jump(1);
   $('tourStop').onclick = stopTour;
   $('cardClose').onclick = () => { if (tour) stopTour(); else $('card').hidden = true; };
-  return { load, clear, brief, move, aheadText, stopTour };
+  return { fit, load, clear, brief, move, aheadText, stopTour };
 }

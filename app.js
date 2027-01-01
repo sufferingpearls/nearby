@@ -10,8 +10,8 @@
   const EMPTY = { type: 'FeatureCollection', features: [] };
   let map = null, ready = false, flat = false, pins = [], picked = null, poiSource = null;
   try {
-    map = new maplibregl.Map({ container: 'map', style: STYLE, center: [126.9779, 37.5663], zoom: 16, pitch: 55, bearing: -15, maxPitch: 70, attributionControl: { compact: false, customAttribution: '장소 정보 © OpenStreetMap 기여자' } }); // 위치를 모를 때: 서울시청
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    map = new maplibregl.Map({ container: 'map', style: STYLE, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), center: [126.9779, 37.5663], zoom: 16, pitch: 55, bearing: -15, maxPitch: 70, attributionControl: { compact: matchMedia('(max-width:799px)').matches, customAttribution: '장소 정보 © OpenStreetMap 기여자' } }); // 위치를 모를 때: 서울시청
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-left');
     map.on('load', () => {
       const layers = map.getStyle().layers, label = layers.find(l => l.type === 'symbol')?.id;
       const vector = Object.entries(map.getStyle().sources).find(([, s]) => s.type === 'vector')?.[0];
@@ -19,23 +19,34 @@
       // 지도 글자는 한국어 이름만 보여 준다.
       for (const l of layers) if (l.type === 'symbol' && JSON.stringify(l.layout?.['text-field'] || '').includes('name'))
         map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ko'], ['get', 'name']]);
+      repaint(layers);
       for (const l of layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', 'none');
       map.addSource('areas', { type: 'geojson', data: EMPTY });
       map.addSource('picked', { type: 'geojson', data: EMPTY });
-      map.addLayer({ id: 'areas', type: 'fill', source: 'areas', paint: { 'fill-color': '#0052a4', 'fill-opacity': ['get', 'o'] } }, label);
-      map.addLayer({ id: 'areas-line', type: 'line', source: 'areas', paint: { 'line-color': '#0052a4', 'line-width': 1.5 } }, label);
-      const solid = (id, source, color, extra) => map.addLayer({ id, type: 'fill-extrusion', source, ...extra, paint: {
-        'fill-extrusion-color': color, 'fill-extrusion-opacity': .9,
-        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 5], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+      map.addLayer({ id: 'areas', type: 'fill', source: 'areas', paint: { 'fill-color': '#00624b', 'fill-opacity': ['get', 'o'] } }, label);
+      map.addLayer({ id: 'areas-line', type: 'line', source: 'areas', paint: { 'line-color': '#00624b', 'line-width': 1.5 } }, label);
+      const H = ['coalesce', ['get', 'render_height'], 5], BASE = ['coalesce', ['get', 'render_min_height'], 0];
+      const solid = (id, source, paint, extra = {}) => map.addLayer({ id, type: 'fill-extrusion', source, ...extra, paint: {
+        'fill-extrusion-height': H, 'fill-extrusion-base': BASE, ...paint,
       } }, label);
-      const tall = ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 5], 0, '#e9e4da', 40, '#c9d3dd', 150, '#8fa6bd'];
-      if (vector) solid('solid', vector, tall, { 'source-layer': 'building', minzoom: 14, filter: ['!=', ['get', 'hide_3d'], true] });
-      solid('picked', 'picked', '#ffd100', {});
+      if (vector) {
+        // 벽은 높이에 따라 벽돌·콘크리트·유리 무늬를 입히고, 그 위에 얇은 지붕을 얹는다. 무늬는 꾸밈이며 실제 외벽 사진이 아니다.
+        for (const k of ['brick', 'concrete', 'glass']) map.addImage(k, facade(k), { pixelRatio: 2 });
+        const from = { 'source-layer': 'building', minzoom: 14, filter: ['!=', ['get', 'hide_3d'], true] };
+        solid('solid', vector, { 'fill-extrusion-pattern': ['step', H, 'brick', 14, 'concrete', 45, 'glass'] }, from);
+        solid('roof', vector, { 'fill-extrusion-base': H, 'fill-extrusion-height': ['+', H, .6], 'fill-extrusion-color': ['step', H, '#b9a798', 14, '#c6cac6', 45, '#8d9a9e'] }, from);
+      }
+      solid('picked', 'picked', { 'fill-extrusion-color': '#ffc61a', 'fill-extrusion-height': ['+', H, 1] });
       map.addSource('route', { type: 'geojson', data: EMPTY });
-      for (const [id, color, width] of [['route-edge', '#fff', 11], ['route', '#e4002b', 7]])
-        map.addLayer({ id, type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width } }, label);
+      for (const [id, color, width] of [['route-edge', '#1b1e1f', 14], ['route', '#ffc61a', 7]])
+        map.addLayer({ id, type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width } }, map.getLayer('solid') ? 'solid' : label); // 건물보다 먼저 그려야 반투명한 건물 뒤로 비친다
+      daylight(); setInterval(daylight, 600000);
+      // 실제 땅의 높낮이. 받지 못하면 평평한 지도로 남는다.
+      map.addSource('dem', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: '지형 <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen·SRTM 등</a>' });
+      map.addSource('dem-shade', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14 });
+      map.addLayer({ id: 'hills', type: 'hillshade', source: 'dem-shade', paint: { 'hillshade-exaggeration': .35, 'hillshade-shadow-color': '#4b5a52' } }, layers.find(l => l.type === 'line')?.id);
       ready = true;
-      applyDim(); drawAreas(); drawRoute();
+      applyDim(); drawAreas(); drawRoute(); watchSpeed();
     });
     map.on('dragstart', () => { if (nav) { nav.follow = false; stopPreview(); } });
     map.on('click', e => {
@@ -50,9 +61,66 @@
     $('dim').hidden = true;
     $('map').textContent = '이 브라우저에서는 지도를 그릴 수 없습니다. 내 위치와 추천 목록은 쓸 수 있습니다.';
   }
+  // 창문이 있는 벽 무늬를 그린다.
+  function facade(kind) {
+    const n = 64, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = n;
+    const fill = (color, ...r) => { g.fillStyle = color; g.fillRect(...r); };
+    if (kind === 'glass') {
+      fill('#7f979f', 0, 0, n, n);
+      for (let y = 0; y < n; y += 16) { for (let x = 0; x < n; x += 16) fill(['#8fa9b1', '#9cb5bb', '#87a1aa'][(x * 3 + y) / 16 % 3], x + 1, y + 1, 14, 11); fill('#c9d2d3', 0, y + 13, n, 3); }
+    } else {
+      const wall = kind === 'brick' ? '#c8a890' : '#d9d9d2', pane = kind === 'brick' ? '#5f6b70' : '#71838a';
+      fill(wall, 0, 0, n, n);
+      if (kind === 'brick') for (let y = 0; y < n; y += 4) fill('#bd9c84', 0, y, n, 1);
+      for (let y = 8; y < n; y += 32) for (let x = 6; x < n; x += 32) { fill('#eceee9', x - 1, y - 1, 22, 17); fill(pane, x, y, 9, 15); fill(pane, x + 11, y, 9, 15); fill('#a9b6b8', x - 2, y + 16, 24, 2); }
+    }
+    return g.getImageData(0, 0, n, n);
+  }
+  // 지금 시각의 대략적인 해 방향과 밝기로 비춘다.
+  function daylight() {
+    const now = new Date(), h = now.getHours() + now.getMinutes() / 60, day = h > 6.5 && h < 18.5, low = Math.abs(h - 12.5) / 6;
+    map.setLight({ anchor: 'map', position: [1.4, day ? 90 + (h - 6.5) * 15 : 200, day ? 25 + low * 50 : 40], color: day && low > .75 ? '#ffe3c2' : '#ffffff', intensity: day ? .38 : .25 });
+    map.setSky(day ? { 'sky-color': low > .75 ? '#9fb4c9' : '#7fb2d6', 'horizon-color': low > .75 ? '#f3d9bd' : '#dfeaf0', 'fog-color': '#e6ece9', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85 }
+      : { 'sky-color': '#2b3a4c', 'horizon-color': '#8795a0', 'fog-color': '#c9d2d0', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .85 });
+  }
+  // 바탕 지도를 아스팔트 도로와 옅은 땅으로 다시 칠해, 노란 경로와 주의표지가 먼저 보이게 한다.
+  function repaint(layers) {
+    const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (e) { console.warn(id, e.message); } };
+    for (const { id, type } of layers) {
+      if (type === 'background') set(id, 'background-color', '#e6eae6');
+      else if (type === 'fill' && /^water/.test(id)) set(id, 'fill-color', '#a9cbd3');
+      else if (type === 'line' && /^waterway/.test(id)) set(id, 'line-color', '#a9cbd3');
+      else if (type === 'fill' && /park|wood|grass|pitch|track|cemetery|sand/.test(id)) set(id, 'fill-color', '#c3d8c2');
+      else if (type === 'fill' && /^landuse/.test(id)) set(id, 'fill-color', '#dce1dc');
+      else if (type === 'fill' && id === 'building') set(id, 'fill-color', '#f6f8f6');
+      else if (type === 'line' && /^(road|bridge|tunnel)_/.test(id) && !/rail/.test(id))
+        set(id, 'line-color', /casing/.test(id) ? '#f6f8f6' : /path/.test(id) ? '#ffffff' : /motorway|trunk|primary/.test(id) ? '#5b6366' : /secondary|link/.test(id) ? '#7c8588' : '#a5adae');
+      else if (type === 'symbol' && /^highway-name-m/.test(id)) { set(id, 'text-color', '#1b1e1f'); set(id, 'text-halo-color', '#f6f8f6'); set(id, 'text-halo-width', 1.5); }
+    }
+  }
+  // 화면이 움직이는 도중에 지형을 켜면 지도 라이브러리가 오류로 멈춘다. 멈춘 뒤에 켠다.
+  let lite = false, last = 0, slow = 0;
+  function terrain() {
+    const off = flat || lite;
+    if (off === !map.getTerrain()) return;
+    if (map.isMoving()) return map.once('moveend', () => setTimeout(terrain));
+    map.setTerrain(off ? null : { source: 'dem', exaggeration: 1 });
+  }
+  // 움직일 때 초당 8장도 못 그리는 기기에서는 지형과 음영을 끈다.
+  function watchSpeed() {
+    map.on('render', () => {
+      const t = performance.now(), gap = t - last; last = t;
+      if (lite || !map.isMoving() || gap > 2000) return;
+      slow = gap > 125 ? slow + 1 : Math.max(0, slow - 1);
+      if (slow > 12) { lite = true; map.setLayoutProperty('hills', 'visibility', 'none'); terrain(); }
+    });
+  }
   function applyDim() {
     $('dim').ariaPressed = String(!flat);
-    if (ready) for (const id of ['solid', 'picked']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat ? 'none' : 'visible');
+    if (ready) {
+      for (const id of ['solid', 'roof', 'picked']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat ? 'none' : 'visible');
+      terrain();
+    }
   }
   function setDim(v) { flat = v; if (!map) return; applyDim(); map.easeTo(flat ? { pitch: 0, bearing: 0 } : { pitch: 55, bearing: -15 }); }
   $('dim').onclick = () => setDim(!flat);
@@ -132,7 +200,8 @@
     sel = next;
     picked = shape;
     const id = ++seq;
-    $('car').hidden = !!sel.mine;
+    $('act').hidden = !!sel.mine;
+    if (!nav) setTab('near');
     const cars = Core.carLinks({ ...sel, name: sel.place?.name });
     $('carApple').href = cars.apple; $('carKakao').href = cars.kakao;
     ctrl?.abort();
@@ -189,6 +258,7 @@
     $('filters').hidden = false;
     $('recBox').hidden = !recs.length && !done;
     $('nearBox').hidden = !near.length && !done;
+    $('nearCount').textContent = near.length ? near.length + '곳' : '';
     $('recTitle').textContent = `${hour}시, 여기서 할 만한 일`;
     $('recs').replaceChildren(...recs.map(({ p, now, todo, likes: why }, i) => {
       const b = el('button', { type: 'button', onclick: () => pick(p) },
@@ -241,7 +311,40 @@
       : '위치를 찾지 못했습니다. 기기의 위치 기능을 확인하거나, 지도에서 원하는 곳을 누르세요.');
   }
   // ── 길 안내 ──
-  let nav = null, flight = 0, wake = null;
+  let nav = null, flight = 0, wake = null, hush = 0;
+  function setTab(name) {
+    for (const [tab, pane] of [['toNear', 'near-pane'], ['toTrip', 'trip-pane']]) { const on = pane.startsWith(name); $(tab).ariaSelected = String(on); $(pane).hidden = !on; }
+  }
+  // 메뉴판. 기본은 접혀 있고, 손잡이에는 펼치면 무엇이 있는지 한 줄로 적는다.
+  const opened = () => document.body.dataset.sheet === 'open';
+  function sheet(open) {
+    document.body.dataset.sheet = open ? 'open' : '';
+    $('more').ariaExpanded = String(open);
+    document.querySelector('main').scrollTop = 0;
+    label();
+  }
+  function label() {
+    const n = $('briefList').querySelectorAll('details').length, wait = !$('status').hidden && $('status').textContent;
+    const text = opened() ? '접기' : nav ? (nav.live ? '자세히' : n ? `주의할 곳 ${n}곳 보기` : '경로 자세히 보기')
+      : !$('retry').hidden ? '주변 정보를 받지 못했습니다. 눌러서 다시 받기'
+      : $('recs').children.length && !$('recBox').hidden ? `${$('place').textContent} 추천 ${$('recs').children.length}곳` : wait || '메뉴';
+    if ($('moreText').textContent !== text) $('moreText').textContent = text;
+  }
+  $('more').onclick = () => { if (!opened() && !nav && !$('retry').hidden) return $('retry').click(); sheet(!opened()); };
+  new MutationObserver(label).observe(document.querySelector('main'), { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+  $('toNear').onclick = () => setTab('near');
+  $('toTrip').onclick = () => setTab('trip');
+  // plan: 출발 전 살펴보기, live: 안내 중. 단계에 맞는 단추만 보인다.
+  function stage(name) {
+    document.body.dataset.nav = name;
+    $('go').hidden = name !== 'plan';
+    $('follow').hidden = name !== 'live' || !map;
+    $('stop').textContent = name === 'plan' ? '경로 바꾸기' : '안내 끝';
+    if (ready) for (const id of ['solid', 'roof']) if (map.getLayer(id)) map.setPaintProperty(id, 'fill-extrusion-opacity', name ? .4 : 1); // 건물이 경로를 가리지 않게
+    if (ready) map.setPaintProperty('picked', 'fill-extrusion-opacity', name ? 0 : 1);
+    if (name) sheet(false);
+    label();
+  }
   const waiting = [];
   const meters = m => m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)}미터` : `${(m / 1000).toFixed(1)}킬로미터`;
   function speak(text, queue = false) {
@@ -249,7 +352,8 @@
     if (!queue) speechSynthesis.cancel(); // queue: 앞 안내를 끊지 않고 이어서 말한다
     speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), { lang: 'ko-KR' }));
   }
-  const tell = (text, queue) => { $('reply').textContent = text; $('reply').hidden = !text; if (text) speak(text, queue); };
+  const show = text => { clearTimeout(hush); $('reply').textContent = text; $('reply').hidden = !text; hush = setTimeout(() => { $('reply').hidden = true; }, 15000); };
+  const tell = (text, queue) => { show(text); if (text) speak(text, queue); };
   function drawRoute() {
     if (!ready) return;
     map.getSource('route').setData(nav?.route ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: nav.route.pts.map(p => [p.lon, p.lat]) } } : EMPTY);
@@ -267,7 +371,9 @@
     $('guide').hidden = false;
     $('guideStep').textContent = `${to.name} 길을 찾는 중…`;
     $('guideLeft').textContent = '';
-    $('preview').hidden = $('follow').hidden = true;
+    setTab('trip');
+    stage(live ? 'live' : 'plan');
+    $('preview').hidden = $('go').hidden = true;
     document.querySelector('main').scrollTop = 0;
     tell(`${to.name} 길을 찾습니다.`);
     if (!me && !from) { const got = new Promise(r => waiting.push(r)); locate(); await got; }
@@ -281,7 +387,7 @@
       return tell('경로를 가져오지 못했습니다. 카카오맵으로 열어 보세요.');
     }
     if (nav !== mine) return;
-    $('preview').hidden = $('follow').hidden = !map;
+    $('preview').hidden = !map;
     if (flat) setDim(false);
     drawRoute();
     $('go').hidden = live;
@@ -290,8 +396,9 @@
     navigator.wakeLock?.request('screen').then(w => { if (nav === mine) wake = w; else w.release(); }, () => {});
     if (live) return navMove();
     mine.follow = false;
-    showStep(0);
-    if (map) { const b = new maplibregl.LngLatBounds(); mine.route.pts.forEach(p => b.extend([p.lon, p.lat])); map.fitBounds(b, { padding: 50, pitch: 40 }); }
+    $('guideStep').textContent = `${to.name}까지`;
+    $('guideLeft').textContent = `${mode === 'car' ? '차로' : '걸어서'} ${meters(mine.route.total)}, 약 ${Math.max(1, Math.round(mine.route.duration / 60))}분`;
+    Trip.fit(mine.route);
   }
   function stopNav() {
     stopPreview();
@@ -300,6 +407,7 @@
     wake?.release(); wake = null;
     nav = null;
     $('guide').hidden = true;
+    stage('');
     drawRoute();
   }
   function showStep(at) {
@@ -338,9 +446,9 @@
       drawRoute();
       Trip.load(mine);
       navMove();
-    } catch { if (nav === mine) tell('새 경로를 가져오지 못했습니다. 빨간 선을 보고 돌아가 주세요.'); }
+    } catch { if (nav === mine) tell('새 경로를 가져오지 못했습니다. 노란 선을 보고 돌아가 주세요.'); }
   }
-  function stopPreview() { cancelAnimationFrame(flight); flight = 0; $('preview').textContent = '3D로 미리 보기'; }
+  function stopPreview() { cancelAnimationFrame(flight); flight = 0; $('preview').textContent = '3D로 미리 보기'; $('preview').classList.remove('on'); }
   // 출발지부터 목적지까지 카메라가 길을 따라 날아간다.
   function preview() {
     if (!nav?.route || !map) return;
@@ -353,7 +461,7 @@
     }
     Trip.stopTour();
     map.stop();
-    $('preview').textContent = '미리 보기 멈춤';
+    $('preview').textContent = '미리 보기 멈춤'; $('preview').classList.add('on');
     const { route } = nav, ms = Math.min(40000, Math.max(6000, route.total / 30 * 1000));
     let start = 0, turn = null;
     const frame = now => {
@@ -368,7 +476,7 @@
   }
   // 말이 끝나면 풀리는 약속. 소리가 꺼져 있으면 읽을 시간만큼 기다린다.
   const speech = text => new Promise(done => {
-    $('reply').textContent = text; $('reply').hidden = false;
+    if ($('card').hidden) show(text); // 카드가 떠 있으면 같은 글을 두 번 보이지 않는다
     if (!sound || !window.speechSynthesis) return setTimeout(done, Math.max(3500, text.length * 90));
     speechSynthesis.cancel();
     const u = Object.assign(new SpeechSynthesisUtterance(text), { lang: 'ko-KR', onend: done, onerror: done });
@@ -386,7 +494,7 @@
     // 살펴본 출발지와 떨어져 있으면 지금 위치에서 길을 다시 찾는다.
     if (Core.progress(mine.route, me).off > 60) return startNav(mine.to, { mode: mine.mode });
     Object.assign(mine, { live: true, follow: true });
-    $('go').hidden = true;
+    stage('live');
     navMove();
   }
   $('go').onclick = goLive;
@@ -398,13 +506,15 @@
   async function plan(fromText, toText, mode) {
     $('tripFrom').value = fromText; $('tripTo').value = toText;
     const note = t => { $('tripFound').textContent = t; $('tripFound').hidden = !t; };
+    setTab('trip');
     note('장소를 찾는 중…');
     try {
       const from = fromText ? await geocode(fromText) : null;
       if (fromText) await new Promise(r => setTimeout(r, 1100)); // 주소 서버는 1초에 한 번만
       const to = await geocode(toText), lost = fromText && !from ? fromText : !to && toText;
       if (lost) { note(''); tell(`‘${lost}’ 위치를 찾지 못했습니다. 지역 이름이나 주소를 함께 넣어 보세요.`); return false; }
-      note(`출발: ${from?.full || '내 위치'} / 도착: ${to.full}`);
+      const brief = p => p.full.split(', ').slice(1).filter(x => !/^\d{5}$|^대한민국$/.test(x)).reverse().slice(0, 4).join(' ');
+      note(`출발 ${from ? `${fromText} (${brief(from)})` : '내 위치'}, 도착 ${toText} (${brief(to)})`);
       await startNav(to, { mode, from, live: false });
       return !!nav?.route;
     } catch { note(''); tell('장소 검색 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.'); return false; }
@@ -412,7 +522,10 @@
   $('tripForm').onsubmit = e => { e.preventDefault(); plan($('tripFrom').value.trim(), $('tripTo').value.trim(), new FormData(e.target).get('mode')); };
   $('preview').onclick = preview;
   $('follow').onclick = () => { if (nav && !nav.live) return goLive(); if (nav) { Trip.stopTour(); stopPreview(); nav.follow = true; navMove(); } };
-  $('stop').onclick = () => { stopNav(); tell('안내를 마쳤습니다.'); };
+  $('stop').onclick = () => { const live = nav?.live; stopNav(); $('tripFound').hidden = true; if (live) tell('안내를 마쳤습니다.'); };
+  const here = () => sel.place || { lat: sel.lat, lon: sel.lon, name: $('place').textContent };
+  $('goWalk').onclick = () => startNav(here(), { live: false });
+  $('goCar').onclick = () => startNav(here(), { mode: 'car', live: false });
   $('sound').onclick = () => { sound = !sound; $('sound').ariaPressed = String(sound); $('sound').textContent = sound ? '소리 켬' : '소리 끔'; if (!sound) window.speechSynthesis?.cancel(); };
 
   // ── 말로 하기 ──
@@ -492,6 +605,7 @@
     likes = strings(s.likes); custom = strings(s.custom);
   } catch {}
   function drawLikes() {
+    $('likeNow').textContent = likes.length ? likes.join(', ') : '고르면 맞는 곳부터 추천합니다';
     $('likes').replaceChildren(...[...Core.INTERESTS.map(i => i[0]), ...custom].map(name => el('button', {
       type: 'button', textContent: name, ariaPressed: String(likes.includes(name)), onclick: () => toggleLike(name),
     })));
@@ -520,7 +634,7 @@
   })));
   $('radius').onchange = () => select(sel, { pan: false });
   $('retry').onclick = () => select(sel, { pan: false });
-  $('locate').onclick = locate;
+  $('locate').onclick = () => nav?.live ? $('follow').click() : locate();
   // 전에 허용한 적이 있으면 바로 찾는다. 처음이면 버튼을 누를 때만 권한을 묻는다.
   navigator.permissions?.query({ name: 'geolocation' }).then(s => { if (s.state === 'granted' && !sel) locate(); }, () => {});
 }

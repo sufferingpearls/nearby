@@ -1,94 +1,193 @@
-:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#111,#f3f3f1);--soft:light-dark(#5a5f66,#a9afb7);--line:light-dark(#dcdfe3,#343940);--sign:#ffd100;--blue:light-dark(#0052a4,#7db8ff)}
+@font-face{font-family:"Do Hyeon";src:url(vendor/do-hyeon/korean.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Do Hyeon";src:url(vendor/do-hyeon/latin.woff2) format("woff2");font-display:swap;unicode-range:U+0020-007E,U+00A0-00FF}
+/* 한국 도로에서 가져온 색: 안내표지 초록, 아스팔트, 중앙선 노랑, 주의표지 빨강. 파랑은 내 위치에만 쓴다. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1c1f20);--ink:light-dark(#1b1e1f,#eef1ee);--soft:light-dark(#596062,#a8b0ad);--line:light-dark(#d3d8d5,#3b4142);--green:#00624b;--link:light-dark(#00624b,#6fd0b2);--road:#303538;--lane:#ffc61a;--red:#cf1f2e;--blue:var(--link);--sign-font:"Do Hyeon","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+--w3:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 32'%3E%3Cpath d='M18 3.5 32.5 28.5H3.5Z' fill='%23cf1f2e' stroke='%23fff' stroke-width='6' stroke-linejoin='round'/%3E%3Cpath d='M18 3.5 32.5 28.5H3.5Z' fill='%23cf1f2e' stroke='%23cf1f2e' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M18 11v8.5M18 24v.5' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E");
+--w2:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 32'%3E%3Cpath d='M18 3.5 32.5 28.5H3.5Z' fill='%23ffc61a' stroke='%23fff' stroke-width='6' stroke-linejoin='round'/%3E%3Cpath d='M18 4.5 31.5 27.5H4.5Z' fill='%23ffc61a' stroke='%23cf1f2e' stroke-width='3.4' stroke-linejoin='round'/%3E%3Cpath d='M18 12v7M18 23v.3' stroke='%231b1e1f' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E");
+--w1:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 32'%3E%3Cpath d='M18 9 26 23H10Z' fill='%23fff' stroke='%23596062' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;display:grid;grid-template-rows:42% minmax(0,1fr);background:var(--bg);color:var(--ink);font:16px/1.5 Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+body{margin:0;display:grid;grid-template-rows:minmax(0,1fr) auto;background:var(--bg);color:var(--ink);font:16px/1.5 Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 #map{z-index:0;height:100%;grid-area:1/1;color:#111}
-#dim{grid-area:1/1;z-index:1;justify-self:start;align-self:start;margin:max(12px,env(safe-area-inset-top)) 12px;width:52px;border:2px solid #111;background:#fff;color:#111;font-weight:700}
-#dim[aria-pressed=true]{background:#111;color:#ffd100}
 main{overflow-y:auto;padding-bottom:env(safe-area-inset-bottom)}
-header{position:sticky;top:0;z-index:1;display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--sign);color:#111;padding:14px 16px}
-h1{font-size:23px;line-height:1.2;margin:0}
-header p{margin:4px 0 0;font-size:14px}
-button,select{font:inherit;min-height:44px;border-radius:8px;cursor:pointer}
+button,select{font:inherit;min-height:44px;border-radius:4px;cursor:pointer}
 button:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-#locate{flex:none;background:#111;color:#fff;border:0;padding:0 16px;font-weight:700}
-#status{margin:0;padding:12px 16px;border-bottom:1px solid var(--line)}
 #retry{margin:12px 16px 0;padding:0 16px;border:1px solid var(--ink);background:none;color:inherit}
-#askForm{display:flex;gap:6px;padding:12px 16px 0}
-#askForm input{flex:1;font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit}
-#askForm button,#guide button,#guide a{border:1px solid var(--ink);background:none;color:inherit;padding:0 12px}
-#mic{font-weight:700}
 #mic[aria-pressed=true]{background:#c8102e!important;color:#fff!important;border-color:#c8102e!important}
-#reply{margin:10px 16px 0;padding:10px 12px;border-radius:8px;background:light-dark(#eef3f9,#1f2a37)}
-#car{margin:0;padding:4px 16px 0}
-#car a{display:inline-block;padding:10px 8px;color:var(--blue)}
-#guide{margin-top:14px;padding:14px 16px;background:#0052a4;color:#fff}
-#guide h2{font-size:22px;line-height:1.3}
-#guide p{margin:0 0 10px}
-#guide div{display:flex;flex-wrap:wrap;gap:6px}
-#guide button,#guide a{border-color:#fff;color:#fff;border-radius:8px;min-height:44px;line-height:42px;text-decoration:none}
-li .go{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--blue);border-radius:8px;background:none;color:var(--blue)}
-#filters{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 16px 0}
-#likes,#kinds{display:flex;flex-wrap:wrap;gap:6px}
+li .go{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--blue);border-radius:4px;background:none;color:var(--blue)}
 #likes button,#kinds button{border:1px solid var(--line);background:none;color:inherit;padding:0 13px}
-#kinds button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-#likes button[aria-pressed=true]{background:var(--sign);color:#111;border-color:#111;font-weight:700}
-#likeHint{margin:0 0 8px;color:var(--soft);font-size:14px}
+#likes button[aria-pressed=true]{background:var(--green);color:#111;border-color:#111;font-weight:700}
 #likeForm{display:flex;gap:6px;margin-top:8px}
-#likeForm input{flex:1;font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit}
+#likeForm input{flex:1;font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:none;color:inherit}
 #likeForm button{border:1px solid var(--ink);background:none;color:inherit;padding:0 16px}
 #missing a{display:block;padding:10px 0;color:var(--blue)}
 .maplibregl-ctrl-attrib{font-size:11px}
 select{font-size:16px;padding:0 8px;background:var(--bg);color:inherit;border:1px solid var(--line)}
 section{padding:18px 16px 0}
-h2{font-size:18px;margin:0 0 4px}
 ol,ul{list-style:none;margin:0;padding:0}
 li{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
 li>button:first-child{flex:1;display:flex;gap:12px;align-items:flex-start;text-align:left;border:0;background:none;color:inherit;padding:12px 0}
 li b,li small{display:block}
 li small{color:var(--soft);font-size:14px}
-.num{flex:none;width:28px;height:28px;border-radius:50%;background:#111;color:var(--sign);font:700 14px/28px sans-serif;text-align:center}
 .empty{padding:12px 0;color:var(--soft)}
-footer{padding:20px 16px;color:var(--soft);font-size:13px}
 .maplibregl-map{font:inherit}
 .pin{border:0;padding:0;min-height:0;border-radius:50%;cursor:pointer}
-.pin.num{border:2px solid #fff;width:32px;height:32px}
-.dot{width:16px;height:16px;background:#5a5f66;border:2px solid #fff}
-.me{width:20px;height:20px;border-radius:50%;background:#0052a4;border:3px solid #fff;box-shadow:0 0 0 2px #0052a4;pointer-events:none}
-.sel{width:20px;height:20px;border-radius:50%;background:#ffd100;border:4px solid #111;pointer-events:none}
-@media(min-width:800px){body{grid-template:minmax(0,1fr)/minmax(0,1fr) 420px}}
+.me{width:20px;height:20px;border-radius:50%;background:#1769d2;border:3px solid #fff;box-shadow:0 0 0 2px #1769d2;pointer-events:none}
+
 
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#tripForm{display:grid;gap:8px;padding:16px 16px 0}
-#tripForm>input{font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit}
-#tripForm label{display:flex;align-items:center;gap:6px;min-height:44px;padding-right:10px}
-#tripForm label input{width:20px;height:20px}
-#tripForm button{margin-left:auto;border:0;background:var(--ink);color:var(--bg);padding:0 18px;font-weight:700}
-#tripForm p{margin:0;font-size:14px;color:var(--soft)}
-#ahead li{border:0;padding:3px 0;gap:8px}
-#brief h3{font-size:16px;margin:18px 0 4px}
-#brief button{border:1px solid var(--ink);background:none;color:inherit;padding:0 14px}
-#brief #briefGo{background:var(--sign);color:#111;border-color:#111;font-weight:700}
-#briefState{margin-top:12px}
-#briefState li{justify-content:space-between;padding:6px 0;font-size:14px}
-#briefState b{text-align:right}
-#briefList li{display:block;padding:12px 0}
-#briefList li>div>b{display:inline}
-#briefList p,#card p{margin:4px 0 8px}
-.lv{flex:none;display:inline-block;margin-right:6px;padding:0 7px;border-radius:4px;font-size:13px;line-height:22px;font-weight:700}
-.lv1{background:#e3e6ea;color:#111}.lv2{background:#ffd100;color:#111}.lv3{background:#c8102e;color:#fff}
-.haz{width:26px;height:26px;min-height:0;padding:0;border:2px solid #fff;border-radius:6px;font:800 16px/20px sans-serif}
-.haz.lv1{width:18px;height:18px;font-size:12px;line-height:13px}
 .bars{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;margin:6px 0;font-size:14px}
 .bars dd{margin:0;display:flex;align-items:center;gap:8px}
-.bars i{height:12px;min-width:2px;border-radius:0 4px 4px 0;background:var(--blue)}
-.shot figure{margin:8px 0}.shot img{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:8px;background:var(--line)}
+.bars i{height:12px;min-width:2px;border-radius:0 2px 2px 0;background:var(--blue)}
+.shot figure{margin:8px 0}.shot img{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:4px;background:var(--line)}
 .shot figcaption{font-size:13px;color:var(--soft)}
 .shot a{display:inline-block;padding:6px 0;color:var(--blue)}
 .shot>small{display:block;color:var(--soft)}
-#card{grid-area:1/1;z-index:2;align-self:end;justify-self:start;width:min(380px,calc(100% - 20px));max-height:calc(100% - 20px);overflow:auto;margin:10px;padding:12px 14px;border-radius:10px;background:var(--bg);box-shadow:0 2px 14px #0006}
 #card small{display:block;color:var(--soft)}
 #card button{border:1px solid var(--line);background:none;color:inherit;padding:0 12px}
 #cardClose{float:right}
-@media(max-width:799px){body:has(#card:not([hidden])){grid-template-rows:62% minmax(0,1fr)}#card .shot img{max-height:120px}}
+
+/* 지도 위 단추 */
+#tools{grid-area:1/1;z-index:1;align-self:start;justify-self:start;display:flex;gap:6px;margin:max(10px,env(safe-area-inset-top)) 10px}
+#tools button{border:0;background:#fff;color:#111;padding:0 13px;font-weight:700;box-shadow:0 1px 5px #0005}
+/* 말하기와 탭 */
+#askForm{display:flex;gap:8px;padding:12px 16px 0}
+#askForm input,#tripForm>input{flex:1;font:inherit;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:none;color:inherit}
+#mic{min-height:48px;border:0;background:var(--blue);color:var(--bg);padding:0 18px;font-weight:700}
+#reply{margin:10px 16px 0;padding:10px 12px;border-radius:4px;background:light-dark(#eef3f9,#1f2a37)}
+#tabs{display:grid;grid-template-columns:1fr 1fr;margin-top:12px;border-bottom:1px solid var(--line)}
+#tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--soft);font-weight:700}
+#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+/* 주변 추천 */
+header{background:var(--green);color:#111;padding:14px 16px}
+h1{font-size:22px;line-height:1.25;margin:0}
+header p{margin:3px 0 0;font-size:14px}
+#act{margin-top:10px}
+#act button{border:0;background:#111;color:#fff;padding:0 16px;font-weight:700}
+#act span{font-size:14px}#act a{display:inline-block;padding:10px 4px;color:#111}
+#status{margin:0;padding:12px 16px 0;font-size:14px;color:var(--soft)}
+#filters{display:flex;gap:8px;padding:14px 16px 0}
+#filters select{flex:none}
+#kinds{flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+#kinds button{flex:none}
+#kinds button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#likes{display:flex;flex-wrap:wrap;gap:6px}
+/* 접는 항목 */
+main details{margin:0 16px;border-bottom:1px solid var(--line)}
+main summary{min-height:52px;display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;list-style:none}
+main summary::-webkit-details-marker{display:none}
+main summary::after{content:"";flex:none;width:9px;height:9px;margin-left:auto;margin-right:4px;border:solid var(--soft);border-width:0 2px 2px 0;rotate:45deg}
+main details[open]>summary::after{rotate:225deg}
+main summary small{color:var(--soft);font-weight:400;font-size:14px}
+main summary:focus-visible{outline:3px solid var(--blue)}
+main details[open]{padding-bottom:12px}
+#about{margin-top:20px;border:0;font-size:14px;color:var(--soft)}#about p{margin:0 0 10px}
+/* 길 안내 */
+#tripForm{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center;padding:16px}
+#tripForm>label{font-weight:700}
+#modes{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+#modes label{position:relative;cursor:pointer}#modes input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
+#modes span{display:block;line-height:44px;text-align:center}
+#modes :checked+span{background:var(--ink);color:var(--bg);font-weight:700}#modes :focus-visible+span{outline:3px solid var(--blue);outline-offset:-4px}
+#tripForm>button,#briefGo{grid-column:1/-1;width:100%;min-height:50px;border:0;background:var(--green);color:#111;font-weight:700}
+#tripForm p{grid-column:1/-1;margin:0;font-size:14px;color:var(--soft)}
+#tripFound{margin:12px 16px 0;font-size:14px;color:var(--soft)}
+#guide{padding:14px 16px;background:#1769d2;color:#fff}
+#guide h2{font-size:22px;line-height:1.3}#guide p{margin:0 0 10px}
+#guide button,#guide a{border:1px solid #ffffffa0;background:none;color:#fff;padding:0 13px;border-radius:4px;min-height:44px;line-height:42px;text-decoration:none}
+#guide #go{background:#fff;color:#1769d2;border-color:#fff;font-weight:700}
+#ahead:not(:empty){margin-bottom:10px}#ahead li{border:0;padding:3px 0;gap:4px}
+#brief{padding:14px 0 0}
+#brief>:not(details):not(ol){margin-left:16px;margin-right:16px}#brief>#briefGo{width:calc(100% - 32px)}
+#briefLevels{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#briefLevels button{display:grid;padding:8px 12px;border:1px solid var(--line);background:none;color:var(--soft);text-align:left;font-size:14px;line-height:1.3}
+#briefLevels b{font-size:26px;line-height:1.1}
+#briefLevels [aria-pressed=true]{color:var(--ink);border:2px solid var(--ink);padding:7px 11px}
+#briefSum{margin-block:12px}
+#briefList{margin:12px 0 0;border-top:1px solid var(--line)}
+#briefList li{display:block;border:0}
+#briefList summary{font-weight:400}#briefList summary b{flex:1}#briefList summary small{flex:none}
+#briefList p,#card p{margin:0 0 8px}
+#briefList button,#briefRetry{border:1px solid var(--line);background:none;color:inherit;padding:0 14px}
+#briefState li{justify-content:space-between;padding:6px 0;font-size:14px}#briefState b{text-align:right}#briefRetry{margin-top:10px}
+#brief h3{font-size:15px;margin:12px 0 4px}
+/* 안내 중에는 지도와 다음 행동만 크게 */
+body[data-nav=plan] #tripForm,body[data-nav=live] #tripForm,body[data-nav=live] #tabs,body[data-nav=live] #tripFound,body[data-nav=live] #about{display:none}
+body[data-nav=live] #guide{position:sticky;top:0;z-index:1}
+
+/* ---- 표지판 ---- */
+h1,h2,#act button,#tabs button,#briefLevels b,#briefGo,#tripForm>button,#go,#briefList summary small{font-family:var(--sign-font);font-weight:400}
+h2{font-size:21px;margin:0 0 4px}
+header,#guide{position:relative;background:var(--green);color:#fff;padding:18px 20px}
+header::before,#guide::before{content:"";position:absolute;inset:6px;border:2px solid #fff;border-radius:7px;pointer-events:none}
+header>*,#guide>*{position:relative}
+h1{font-size:27px;line-height:1.2}#guide h2{font-size:27px;line-height:1.2}
+#act button{background:#fff;color:var(--green);font-size:18px}#act a{color:#fff}
+#guide #go{color:var(--green);font-size:18px}
+/* 말하기와 탭은 아스팔트 위에 */
+#askForm{background:var(--road);padding:12px 16px}
+#askForm input{background:#fff;color:#1b1e1f;border:0}#askForm input::placeholder{color:#61686b}
+#mic{background:var(--lane);color:#1b1e1f}
+#reply{margin:0;border-radius:0;padding:10px 16px;background:#454b4e;color:#fff}
+#tabs{margin:0;border:0;background:var(--road);padding:0 16px;gap:4px}
+#tabs button{min-height:46px;border:0;border-radius:5px 5px 0 0;color:#dfe3e1;font-size:19px}
+#tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+#near-pane header{margin:12px 12px 0;border-radius:11px}
+#tripForm>button,#briefGo{background:var(--green);color:#fff;font-size:20px}
+#kinds button[aria-pressed=true],#modes :checked+span{background:var(--road);color:#fff;border-color:var(--road)}
+#likes button[aria-pressed=true]{background:var(--green);color:#fff;border-color:var(--green)}
+.num{flex:none;width:28px;height:28px;border-radius:4px;background:var(--green);color:#fff;font:400 18px/28px var(--sign-font);text-align:center}
+.pin.num{width:32px;height:32px;border:2px solid #fff;border-radius:6px;line-height:28px;box-shadow:0 1px 4px #0006}
+.dot{width:15px;height:15px;background:var(--green);border:3px solid #fff;box-shadow:0 0 0 1px #0004}
+.sel{width:22px;height:22px;border-radius:50%;background:var(--lane);border:5px solid var(--road);pointer-events:none}
+#card{grid-area:1/1;z-index:2;align-self:end;justify-self:start;width:min(380px,calc(100% - 20px));max-height:calc(100% - 20px);overflow:auto;margin:10px;padding:14px;border-radius:6px;background:var(--bg);border-top:6px solid var(--green);box-shadow:0 2px 12px #0007}
+#card b{font:400 20px/1.3 var(--sign-font)}
+/* 주의표지. 글자(경고·주의·참고)는 화면낭독기용으로 남긴다. */
+.lv,.haz{flex:none;display:inline-block;width:34px;height:30px;min-height:0;padding:0;border:0;border-radius:0;background:center/contain no-repeat;font-size:0;color:transparent;vertical-align:middle}
+.lv1{background-image:var(--w1)}.lv2{background-image:var(--w2)}.lv3{background-image:var(--w3)}
+.haz.lv1{width:26px;height:23px}
+#card .lv{margin-right:8px}
+#ahead .lv{width:27px;height:24px}#ahead li{gap:8px}
+#briefLevels button{grid-template-columns:auto 1fr;align-items:center;gap:0 8px;padding:9px 10px;border-radius:4px}
+#briefLevels [aria-pressed=true]{padding:8px 9px;border-color:var(--road)}
+#briefLevels b{font-size:27px;color:var(--ink)}#briefLevels small{grid-column:1/-1;font-size:14px}
+/* 위험 목록은 출발에서 도착까지 이어지는 길 하나로 그린다 */
+#briefList{border:0;padding:6px 16px;background:linear-gradient(var(--road),var(--road)) 16px 0/42px 100% no-repeat}
+#briefList::before,#briefList::after{content:"출발";display:block;width:42px;text-align:center;color:#fff;font:400 15px/30px var(--sign-font)}#briefList::after{content:"도착"}
+#briefList li{position:relative;padding-left:42px}
+#briefList li::before{content:"";position:absolute;left:19px;top:0;bottom:0;width:4px;background:repeating-linear-gradient(var(--lane) 0 14px,transparent 14px 24px)}
+#briefList li.empty{padding-left:58px}
+#briefList details{margin:0 0 0 14px}
+#briefList summary .lv{position:absolute;left:4px;top:11px}
+#briefList summary b{font-weight:600}#briefList summary small{font-size:17px;color:var(--ink)}
+.bars i{background:var(--link)}
+/* 경로를 볼 때는 추천 번호와 겹치는 단추를 감춘다 */
+body[data-nav=plan] :is(.pin,#tabs,#preview:not(.on)),body[data-nav=live] :is(.pin,#preview:not(.on)){display:none}
+#briefGo{margin-top:12px}
+#likeBox summary{white-space:nowrap}#likeNow{overflow:hidden;text-overflow:ellipsis}
+#briefList::before{line-height:26px;margin-bottom:-6px}
+
+/* ---- 기본은 지도와 말하기 한 줄. 나머지는 #more를 눌렀을 때만 펼친다 ---- */
+main{grid-area:2/1;max-height:66dvh;background:var(--bg)}
+body:not([data-sheet=open]) main{background:var(--road)}
+#tools{justify-self:end}
+#more{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:44px;border:0;border-radius:0;padding:0 16px;background:var(--road);color:#dfe3e1;font-size:15px}
+#more span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#more::after{content:"";flex:none;width:9px;height:9px;border:solid currentColor;border-width:2px 0 0 2px;rotate:45deg;translate:0 3px}
+#more[aria-expanded=true]::after{rotate:225deg;translate:0 -3px}
+#askForm{padding-top:2px}#guide+#askForm{padding-top:12px}
+#reply{grid-area:1/1;z-index:1;align-self:end;margin:10px;border-radius:4px;max-width:520px;box-shadow:0 1px 6px #0006}
+#about .row{padding-bottom:12px}#about button{border:1px solid var(--line);background:none;color:var(--ink);padding:0 14px}
+#about #dim[aria-pressed=true]{background:var(--road);color:#fff}
+body:not([data-sheet=open]) :is(#tabs,#about,#follow,#kakao,#likeBox,#filters,#recBox,#nearBox,#status,#retry,#tripForm,#tripFound,#addr,#act span,#ahead li:nth-child(n+2),#brief>:not(#briefGo)){display:none}
+body:not([data-sheet=open]) #near-pane:not(:has(#act:not([hidden]))){display:none}
+body:not([data-sheet=open]) #near-pane header{margin:0 12px 12px}
+body:not([data-sheet=open]) #brief{padding:0 0 12px}body:not([data-sheet=open]) #briefGo{margin-top:0;background:var(--bg);color:var(--link)}
+body[data-nav=live]:not([data-sheet=open]) #ask{display:none}body[data-nav=live]:not([data-sheet=open]) #mic{flex:1}
+/* 브리핑 카드가 뜨면 카드만 보인다 */
+body:has(#card:not([hidden])) :is(main,#reply){display:none}
+@media(pointer:coarse){.maplibregl-ctrl-group{display:none}}
+@media(min-width:800px){body{grid-template:minmax(0,1fr)/minmax(0,1fr)}main{grid-area:1/1;z-index:1;align-self:end;width:420px;margin:16px;border-radius:8px;max-height:calc(100% - 32px);box-shadow:0 2px 14px #0006}#reply{justify-self:center;align-self:start}#card{margin:16px}}
+body[data-nav=live]:not([data-sheet=open]) #trip-pane,body[data-nav=plan]:not([data-sheet=open]) #askForm{display:none}
+body[data-nav=plan]:not([data-sheet=open]) #brief{padding-top:12px}
