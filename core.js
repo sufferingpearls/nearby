@@ -258,6 +258,10 @@
   ];
   const WALK = /걸어서?(\s?가(자|는|기))?(?=\s|$)|도보로?/;
   function command(text) {
+    if (/(소리|볼륨|음량|목소리)/.test(text)) {
+      const by = /줄여|작게|낮춰|낮게|크다|큰데|너무\s?커|시끄/.test(text) ? -1 : /키워|크게|높여|안\s?들|작다|작아/.test(text) ? 1 : 0;
+      if (by) return { type: 'volume', by };
+    }
     const ask = ASK.find(([, r]) => r.test(text));
     if (ask && !/브리핑|까지.*(가자|안내|데려)/.test(text)) return { type: 'ask', about: ask[0] };
     if (WALK.test(text)) return { ...command(text.replace(WALK, ' ') + ' 가자'), walk: true };

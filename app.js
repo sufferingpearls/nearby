@@ -275,11 +275,12 @@
   }
   // ── 길 안내 ──
   // 나에게 맞춘 설정과 기록. 이 기기의 브라우저에만 둔다.
-  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1 });
+  const LOUD = [.15, .3, .5, .75, 1];
+  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5 });
   let mine = fresh();
   try {
     const s = JSON.parse(localStorage.getItem(MINE) || '{}'), spots = a => (Array.isArray(a) ? a : []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon));
-    mine = { beginner: s.beginner === true, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1 };
+    mine = { beginner: s.beginner === true, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5 };
   } catch {}
   const keep = () => { try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch {} };
   function remember(p) { mine.recent = [{ name: p.name, lat: p.lat, lon: p.lon }, ...mine.recent.filter(r => r.name !== p.name)].slice(0, 6); keep(); drawMine(); }
@@ -345,7 +346,7 @@
   const mins = s => { const m = Math.max(1, Math.round(s / 60)), h = Math.floor(m / 60); return h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`; };
   // 한 문장씩 나눠 말해 문장 사이에 숨을 두고, 묻거나 경고하는 문장은 조금 천천히 말한다.
   const voice = () => { const list = Core.voices(window.speechSynthesis?.getVoices() || []); return list.find(v => v.voiceURI === mine.voice) || list[0]; };
-  const utter = text => (Core.spoken(text).match(/[^.!?]+(?:\.\d[^.!?]*)*[.!?]*/g) || [text]).map(t => t.trim()).filter(Boolean).map(t => Object.assign(new SpeechSynthesisUtterance(t), { lang: 'ko-KR', voice: voice() || null, rate: (/조심|살피|확인|주의|경고|사고/.test(t) ? .95 : 1.03) * mine.rate, pitch: 1 }));
+  const utter = text => (Core.spoken(text).match(/[^.!?]+(?:\.\d[^.!?]*)*[.!?]*/g) || [text]).map(t => t.trim()).filter(Boolean).map(t => Object.assign(new SpeechSynthesisUtterance(t), { lang: 'ko-KR', voice: voice() || null, rate: (/조심|살피|확인|주의|경고|사고/.test(t) ? .95 : 1.03) * mine.rate, volume: mine.volume, pitch: 1 }));
   function speak(text, queue = false) {
     if (!sound || !window.speechSynthesis) return;
     if (!queue) speechSynthesis.cancel(); // queue: 앞 안내를 끊지 않고 이어서 말한다
@@ -575,6 +576,11 @@
     };
     if (c.type === 'ask' && c.about === 'speed') return tell(me?.known && Date.now() - me.t < 8000 ? `지금 시속 ${Math.round(me.speed * 3.6)}킬로미터입니다.` : '지금은 위치 신호가 약해 속도를 알 수 없습니다.');
     if (c.type === 'ask') return tell(nav?.route ? Trip.answer(c.about, nav.along) : '먼저 갈 곳을 말해 주세요. 경로를 준비한 뒤에 답할 수 있습니다.');
+    if (c.type === 'volume') {
+      const i = LOUD.indexOf(mine.volume), n = Math.max(0, Math.min(LOUD.length - 1, i + c.by));
+      mine.volume = LOUD[n]; keep();
+      return tell(n === i ? (c.by < 0 ? '가장 작은 소리입니다.' : '가장 큰 소리입니다.') : c.by < 0 ? '소리를 줄였습니다.' : '소리를 키웠습니다.');
+    }
     if (c.type === 'stop') { const was = nav; stopNav(); return tell(was ? '안내를 마쳤습니다.' : '진행 중인 안내가 없습니다.'); }
     if (c.type === 'trip') return plan(c.from, c.to, c.walk ? 'walk' : 'car').then(ok => { if (ok && c.brief) Trip.brief(); });
     if (c.type === 'brief') return nav?.route ? Trip.brief() : tell('먼저 어디에서 어디까지 가는지 말해 주세요.');
