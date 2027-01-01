@@ -287,6 +287,7 @@
     // 가는 중에 길이나 목적지를 바꾼다
     const turn = text.match(/(?:목적지|도착지)(?:를|을|는)?\s*(.+?)\s*(?:으로|로)?\s*(?:바꿔|변경|바꾸|바꿀|수정)/);
     if (turn) return { type: 'trip', from: '', to: turn[1].replace(/(으로|로)$/, '').trim(), brief: false };
+    if (/(경로|길|목적지|도착\s?시간|여기|이거).*(공유|보내\s?줘)|^공유/.test(text)) return { type: 'share' };
     if (/재\s?(탐색|설정)|(경로|길).*(다시\s?(찾|검색|잡|짜)|바꿔|바꾸|변경|새로)|다시\s?(탐색|검색)|(다른|딴)\s?(길|경로)|우회/.test(text)) return { type: 'reroute', other: /다른|딴|우회/.test(text) };
     if (/거기|그리로|그쪽으로/.test(text) && /가|안내/.test(text)) return { type: 'there' };
     // 지금 지나는 곳에 대한 질문
@@ -347,6 +348,24 @@
     const score = v => (/natural|neural|online/i.test(v.name) ? 50 : 0) + (/premium|프리미엄/i.test(v.name + v.voiceURI) ? 45 : 0) + (/enhanced|고품질|향상/i.test(v.name + v.voiceURI) ? 40 : 0) + (/siri/i.test(v.name + v.voiceURI) ? 35 : 0) + (/google/i.test(v.name) ? 30 : 0) + (/yuna|유나|sunhi|injoon|hyunsu/i.test(v.name) ? 10 : 0) - (/compact|eloquence|espeak|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/i.test(v.name + v.voiceURI) ? 40 : 0);
     return list.filter(v => /^ko/i.test(v.lang)).sort((a, b) => score(b) - score(a));
   }
-  const api = { spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  // 공유 링크: 주소의 # 뒤에 목적지(와 직접 적은 출발지)를 담는다. # 뒤는 서버로 전송되지 않는다.
+  function packTrip({ to, from, mode }) {
+    const p = x => `${x.lat.toFixed(5)},${x.lon.toFixed(5)},${x.name}`, q = new URLSearchParams({ to: p(to) });
+    if (from) q.set('from', p(from));
+    if (mode === 'walk') q.set('by', 'walk');
+    return '#' + q;
+  }
+  // 남이 만든 링크일 수 있으니 좌표는 우리나라 안, 이름은 짧은 글자만 받는다.
+  function openTrip(hash) {
+    const q = new URLSearchParams(String(hash || '').replace(/^#/, '')), p = s => {
+      const m = /^(-?\d{1,3}(?:\.\d{1,8})?),(-?\d{1,3}(?:\.\d{1,8})?),(.+)$/s.exec(s || '');
+      if (!m) return null;
+      const lat = +m[1], lon = +m[2], name = m[3].replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+      return lat > 32 && lat < 39.5 && lon > 124 && lon < 132.5 && name ? { lat, lon, name } : null;
+    };
+    const to = p(q.get('to')), from = p(q.get('from'));
+    return to && !(q.has('from') && !from) ? { to, from, mode: q.get('by') === 'walk' ? 'walk' : 'car' } : null;
+  }
+  const api = { packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

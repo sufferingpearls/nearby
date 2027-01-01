@@ -97,4 +97,12 @@ assert.equal(C.command('안성휴게소까지 가자').type, 'find');
   for (let i = 0; i < 1800; i++, t += 1000) due += C.driving(st, true, t); assert.equal(due, 2);
   for (let i = 0; i < 700; i++, t += 1000) C.driving(st, false, t); assert.equal(st.sum, 0); assert.equal(C.driving(st, true, t + 9e6), false);
 }
+{ // 공유 링크
+  const C = require('../core.js'), to = { lat: 37.4979, lon: 127.0276, name: '강남역, 2번 & 출구' }, from = { lat: 37.55, lon: 126.97, name: '서울역' };
+  assert.deepEqual(C.openTrip(C.packTrip({ to, from, mode: 'walk' })), { to, from, mode: 'walk' });
+  assert.deepEqual(C.openTrip(C.packTrip({ to, mode: 'car' })), { to, from: null, mode: 'car' });
+  for (const bad of ['', '#', '#to=abc', '#to=10,10,x', '#to=37.5,127,', '#to=37.5,127,가&from=x']) assert.equal(C.openTrip(bad), null, bad);
+  assert.equal(C.openTrip('#to=37.5,127,' + '가'.repeat(99)).to.name.length, 40);
+  for (const s of ['경로 공유해 줘', '이 길 친구한테 보내줘', '공유해 줘']) assert.equal(C.command(s).type, 'share', s);
+}
 console.log('ok');

@@ -376,7 +376,7 @@
     $('stop').textContent = name === 'plan' ? '처음으로' : '안내 끝';
     $('swap').hidden = name !== 'plan';
     $('again').hidden = !name;
-    $('again').textContent = name === 'plan' ? '다른 길 보기' : '경로 재설정';
+    $('again').textContent = name === 'plan' ? '다른 길' : '경로 재설정';
     if (ready) { // 경로를 볼 때는 가게 표시와 건물을 줄인다
       for (const l of map.getStyle().layers) if (/^poi_/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', name ? 'none' : 'visible');
       if (map.getLayer('solid')) map.setPaintProperty('solid', 'fill-extrusion-opacity', name ? .45 : .8);
@@ -455,7 +455,7 @@
     $('guideStep').textContent = `${to.name} 길을 찾는 중…`;
     $('guideLeft').textContent = '';
     $('turn').replaceChildren(); $('guideNext').textContent = ''; $('lanes').replaceChildren();
-    $('swap').textContent = mode === 'car' ? '걷기로 바꾸기' : '자동차로 바꾸기';
+    $('swap').textContent = mode === 'car' ? '걷기로' : '자동차로';
     setTab('trip');
     stage(live ? 'live' : 'plan');
     $('preview').hidden = $('go').hidden = true;
@@ -673,6 +673,28 @@
   $('follow').onclick = () => { if (nav && !nav.live) return goLive(); if (nav) { Trip.stopTour(); stopPreview(); nav.follow = true; navMove(); } };
   $('stop').onclick = () => { const live = nav?.live; stopNav(); $('tripFound').hidden = true; if (live) tell('안내를 마쳤습니다.'); };
   const here = () => sel.place || { lat: sel.lat, lon: sel.lon, name: $('place').textContent };
+  // 경로 공유: 내 현재 위치는 넣지 않는다. 집·회사가 들어가면 한 번 더 눌러야 보낸다.
+  let sure = null;
+  async function share() {
+    if (!nav?.route) return tell('먼저 목적지를 정해 주세요.');
+    const { to, from, mode, route, live, along } = nav, own = BASE.filter(n => mine.places[n] && [to, from].some(p => p && Core.distance(p, mine.places[n]) < 60));
+    if (own.length && sure !== nav) { sure = nav; return tell(`링크에 ${own.join(', ')} 위치가 들어갑니다. 그래도 보내려면 공유를 한 번 더 눌러 주세요.`); }
+    sure = null;
+    const left = route.total - (live ? along : 0), sec = route.duration * left / route.total, n = Trip.items().filter(i => i.level > 1 && i.along >= (live ? along : 0)).length;
+    const text = [live ? `${to.name}에 ${new Date(Date.now() + sec * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 도착 예정입니다.` : `${from ? from.name + '에서 ' : ''}${to.name}까지 ${mode === 'car' ? '차로' : '걸어서'} ${TripCore.len(route.total)}, 약 ${mins(route.duration)}`, n ? `주의할 곳 ${n}곳` : ''].filter(Boolean).join('\n');
+    const url = location.origin + location.pathname + Core.packTrip({ to, from, mode });
+    if (navigator.share) try { return await navigator.share({ title: `${to.name} 가는 길`, text, url }); } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text + '\n' + url); tell('링크를 복사했습니다. 대화창에 붙여 넣으세요.'); } catch { tell('화면의 공유 단추를 눌러 주세요.'); }
+  }
+  $('share').onclick = share;
+  function receive() {
+    if (!/[#&]to=/.test(location.hash)) return;
+    const t = Core.openTrip(location.hash);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!t) return tell('공유 링크를 읽지 못했습니다.');
+    startNav(t.to, { mode: t.mode, from: t.from, live: false });
+  }
+  addEventListener('hashchange', receive);
   $('swap').onclick = () => startNav(nav.to, { mode: nav.mode === 'car' ? 'walk' : 'car', from: nav.from, live: false });
   $('goWalk').onclick = () => startNav(here(), { mode: 'walk', live: false });
   $('goCar').onclick = () => startNav(here(), { mode: 'car', live: false });
@@ -747,6 +769,7 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     if (c.type === 'base') return goBase(c.name);
     if (c.type === 'mark') return markHere(c.name);
     if (c.type === 'ask' && c.about === 'rest' && !(nav?.route && nav.mode === 'car')) return Place.find('휴게소');
+    if (c.type === 'share') return share();
     if (c.type === 'reroute') return reset(c.other);
     if (c.type === 'pick' && nav?.choices) return choose(c.n);
     if (c.type === 'story') return Place.story();
@@ -856,4 +879,5 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
   $('locate').onclick = () => nav?.live ? $('follow').click() : locate();
   // 전에 허용한 적이 있으면 바로 찾는다. 처음이면 버튼을 누를 때만 권한을 묻는다.
   navigator.permissions?.query({ name: 'geolocation' }).then(s => { if (s.state === 'granted' && !sel) locate(); }, () => {});
+  receive();
 }
