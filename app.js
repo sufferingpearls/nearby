@@ -369,6 +369,7 @@
   $('toTrip').onclick = () => setTab('trip');
   // plan: 출발 전 살펴보기, live: 안내 중. 단계에 맞는 단추만 보인다.
   function stage(name) {
+    $('shareBox').hidden = true;
     document.body.dataset.nav = name;
     drawSpeed();
     $('go').hidden = name !== 'plan';
@@ -674,19 +675,35 @@
   $('stop').onclick = () => { const live = nav?.live; stopNav(); $('tripFound').hidden = true; if (live) tell('안내를 마쳤습니다.'); };
   const here = () => sel.place || { lat: sel.lat, lon: sel.lon, name: $('place').textContent };
   // 경로 공유: 내 현재 위치는 넣지 않는다. 집·회사가 들어가면 한 번 더 눌러야 보낸다.
-  let sure = null;
-  async function share() {
+  // 공유 창이 안 열리는 브라우저도 있어서, 링크와 복사 단추가 있는 판을 늘 함께 띄운다.
+  let parcel = null;
+  function share() {
     if (!nav?.route) return tell('먼저 목적지를 정해 주세요.');
     const { to, from, mode, route, live, along } = nav, own = BASE.filter(n => mine.places[n] && [to, from].some(p => p && Core.distance(p, mine.places[n]) < 60));
-    if (own.length && sure !== nav) { sure = nav; return tell(`링크에 ${own.join(', ')} 위치가 들어갑니다. 그래도 보내려면 공유를 한 번 더 눌러 주세요.`); }
-    sure = null;
     const left = route.total - (live ? along : 0), sec = route.duration * left / route.total, n = Trip.items().filter(i => i.level > 1 && i.along >= (live ? along : 0)).length;
     const text = [live ? `${to.name}에 ${new Date(Date.now() + sec * 1000).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 도착 예정입니다.` : `${from ? from.name + '에서 ' : ''}${to.name}까지 ${mode === 'car' ? '차로' : '걸어서'} ${TripCore.len(route.total)}, 약 ${mins(route.duration)}`, n ? `주의할 곳 ${n}곳` : ''].filter(Boolean).join('\n');
-    const url = location.origin + location.pathname + Core.packTrip({ to, from, mode });
-    if (navigator.share) try { return await navigator.share({ title: `${to.name} 가는 길`, text, url }); } catch (e) { if (e.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(text + '\n' + url); tell('링크를 복사했습니다. 대화창에 붙여 넣으세요.'); } catch { tell('화면의 공유 단추를 눌러 주세요.'); }
+    parcel = { title: `${to.name} 가는 길`, text, url: location.origin + location.pathname + Core.packTrip({ to, from, mode }) };
+    $('shareNote').textContent = own.length ? `${own.join(', ')} 위치가 링크에 들어갑니다.` : '받은 사람이 누르면 이 목적지의 경로가 열립니다.';
+    $('shareLink').value = parcel.url;
+    $('shareSend').hidden = !navigator.share;
+    $('shareBox').hidden = false;
+    if (!own.length) send();
+  }
+  async function send() {
+    if (!navigator.share || !parcel) return;
+    try { await navigator.share(parcel); $('shareBox').hidden = true; }
+    catch (e) { if (e.name !== 'AbortError') { $('shareNote').textContent = '이 브라우저에서는 공유 창이 열리지 않습니다. 링크를 복사해 대화창에 붙여 넣으세요.'; $('shareSend').hidden = true; } }
+  }
+  async function copyLink() {
+    const box = $('shareLink'), all = parcel.text + '\n' + parcel.url;
+    let ok = await navigator.clipboard?.writeText(all).then(() => true, () => false);
+    if (!ok) { box.focus(); box.setSelectionRange(0, box.value.length); try { ok = document.execCommand('copy'); } catch {} }
+    $('shareNote').textContent = ok ? '복사했습니다. 카카오톡 대화창에 붙여 넣으세요.' : '위 링크를 길게 눌러 복사하세요.';
   }
   $('share').onclick = share;
+  $('shareSend').onclick = send;
+  $('shareCopy').onclick = copyLink;
+  $('shareClose').onclick = () => { $('shareBox').hidden = true; };
   function receive() {
     if (!/[#&]to=/.test(location.hash)) return;
     const t = Core.openTrip(location.hash);
