@@ -136,4 +136,6 @@ for (const s of ['전체 경로 보여줘', '전체경로보기', '길 전체 �
   assert.equal(seen.length, 1); assert(seen[0].past && seen[0].area.includes('경주시'));
   assert.equal(C.looser('스타벅스 강남점'), '스타벅스 강남'); assert.equal(C.looser('성심당 본점'), '성심당'); assert.equal(C.looser('강남역'), '');
 }
+for (const [s, on] of [['음악 꺼줘', false], ['배경음악 틀어줘', true], ['bgm 켜줘', true], ['노래 좀 꺼', false]]) assert.deepEqual(require('../core.js').command(s), { type: 'music', on }, s);
+for (const s of ['노래방 가자', '음악 카페', '음악분수']) assert.notEqual(require('../core.js').command(s).type, 'music', s);
 console.log('ok');

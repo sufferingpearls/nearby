@@ -104,7 +104,7 @@
   }
   const pin = (p, node) => new maplibregl.Marker({ element: node }).setLngLat([p.lon, p.lat]).addTo(map);
 
-  let me = null, lastRecs = [], sound = true, meDot, watching = null;
+  let me = null, lastRecs = [], sound = true, hearing = null, meDot, watching = null;
   let sel = null;            // { lat, lon, mine, place }
   let data = [], likes = [], custom = [], group = '', seq = 0, ctrl = null;
   const cache = new Map();
@@ -307,11 +307,11 @@
   // 나에게 맞춘 설정과 기록. 이 기기의 브라우저에만 둔다.
   const BASE = ['집', '회사'];
   const LOUD = [.15, .3, .5, .75, 1];
-  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5, skip: false, sayTown: true, places: {}, theme: '' });
+  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5, skip: false, sayTown: true, bgm: 'brief', places: {}, theme: '' });
   let mine = fresh();
   try {
     const s = JSON.parse(localStorage.getItem(MINE) || '{}'), spots = a => (Array.isArray(a) ? a : []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon));
-    mine = { beginner: s.beginner === true, sayTown: s.sayTown !== false, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5, skip: s.skip === true, theme: ['light', 'dark'].includes(s.theme) ? s.theme : '', places: Object.fromEntries(BASE.flatMap(n => spots([s.places?.[n]]).map(p => [n, { name: n, lat: p.lat, lon: p.lon, at: String(p.at || '') }]))) };
+    mine = { beginner: s.beginner === true, sayTown: s.sayTown !== false, bgm: ['off', 'always'].includes(s.bgm) ? s.bgm : 'brief', focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5, skip: s.skip === true, theme: ['light', 'dark'].includes(s.theme) ? s.theme : '', places: Object.fromEntries(BASE.flatMap(n => spots([s.places?.[n]]).map(p => [n, { name: n, lat: p.lat, lon: p.lon, at: String(p.at || '') }]))) };
   } catch {}
   const keep = () => { try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch {} };
   function remember(p) {
@@ -924,6 +924,18 @@
   $('rate').onchange = e => { mine.rate = +e.target.value; sample(); };
   $('tryVoice').onclick = sample;
   const dress = () => { document.documentElement.style.colorScheme = mine.theme; if (ready) repaint(); };
+  // 배경음악: 말소리보다 늘 작게, 말하는 동안에는 더 작게. 소리 크기는 안내 음성을 따라간다.
+  let tasting = 0;
+  const music = Bgm.Player(() => ({
+    ready: sound && (mine.bgm !== 'off' || tasting > Date.now()),
+    on: sound && (tasting > Date.now() || (mine.bgm !== 'off' && document.body.classList.contains('touring')) || (mine.bgm === 'always' && !!nav?.live)),
+    level: .9 * mine.volume, duck: !!window.speechSynthesis?.speaking, hold: !!hearing,
+  }));
+  const tune = v => { mine.bgm = v; tasting = 0; keep(); $('bgm').value = v; drawTry(); };
+  const drawTry = () => { $('tryBgm').textContent = tasting > Date.now() ? '그만 듣기' : '들어 보기'; };
+  $('bgm').value = mine.bgm;
+  $('bgm').onchange = e => tune(e.target.value);
+  $('tryBgm').onclick = () => { tasting = tasting > Date.now() ? 0 : Date.now() + 20000; drawTry(); setTimeout(drawTry, 20100); music.wake(); };
   $('theme').value = mine.theme;
   $('theme').onchange = e => { mine.theme = e.target.value; keep(); dress(); };
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress);
@@ -988,6 +1000,7 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     if (c.type === 'ask' && c.about === 'limit') { const l = limitNow(); return tell(l ? `지금 구간 제한속도는 ${l}킬로미터입니다.` : '지금 구간의 제한속도는 확인되지 않았습니다. 표지판을 봐 주세요.'); }
     if (c.type === 'ask' && c.about === 'speed') return tell(me?.known && Date.now() - me.t < 8000 ? `지금 시속 ${Math.round(me.speed * 3.6)}킬로미터입니다.` : '지금은 위치 신호가 약해 속도를 알 수 없습니다.');
     if (c.type === 'ask') return tell(nav?.route ? Trip.answer(c.about, nav.along) : '먼저 갈 곳을 말해 주세요. 경로를 준비한 뒤에 답할 수 있습니다.');
+    if (c.type === 'music') { tune(c.on ? 'always' : 'off'); music.wake(); return tell(c.on ? '배경음악을 켰습니다.' : '배경음악을 껐습니다.'); }
     if (c.type === 'volume') {
       const i = LOUD.indexOf(mine.volume), n = Math.max(0, Math.min(LOUD.length - 1, i + c.by));
       mine.volume = LOUD[n]; keep();
@@ -1027,7 +1040,6 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     tell('이렇게 말해 보세요. 서울역까지 가자. 왜 막혀. 다른 길로 가자. 여기 어디야. 이 동네는 뭐가 유명해.');
   }
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let hearing = null;
   $('mic').onclick = () => {
     if (!Recognition) return tell('이 브라우저는 음성 인식을 지원하지 않습니다. 목적지를 글로 적어 주세요.');
     if (hearing) return hearing.stop();

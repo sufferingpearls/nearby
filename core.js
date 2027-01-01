@@ -285,6 +285,8 @@
   ];
   const WALK = /걸어서?(\s?가(자|는|기))?(?=\s|$)|도보로?/;
   function command(text) {
+    const tune = text.match(/^(?:배경\s?음악|음악|노래|브금|비지엠|bgm)(?:을|를)?\s*(?:좀\s*)?(끄|꺼|멈춰|중지|그만|켜|틀어|재생|시작)/i);
+    if (tune) return { type: 'music', on: /켜|틀어|재생|시작/.test(tune[1]) };
     if (/(소리|볼륨|음량|목소리)/.test(text)) {
       const by = /줄여|작게|낮춰|낮게|크다|큰데|너무\s?커|시끄/.test(text) ? -1 : /키워|크게|높여|안\s?들|작다|작아/.test(text) ? 1 : 0;
       if (by) return { type: 'volume', by };
