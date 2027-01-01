@@ -1,5 +1,5 @@
 // 경로 브리핑 화면: 자료 모으기, 3D로 미리 둘러보기, 이동 중 접근 경고, 사진, 통계
-function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw, prefs }) {
+function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onTour, onDraw, prefs }) {
   const T = TripCore, CHUNK = 10000, FIRST = 30000;
   const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/';
   const FOCUS = { '차로 변경': /차로 변경|진출입|합류/, '유턴·P턴': /유턴|P턴/, 사고다발지: /사고다발지/, '학교 주변': /학교|어린이/, 방지턱: /방지턱|노면|비포장/, 공사: /공사/, '단속 카메라': /단속/ };
@@ -211,10 +211,12 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
     const at = Math.max(0, i.along - 15);
     map?.flyTo({ center: [i.lon, i.lat], zoom: cur.mode === 'car' ? 16.6 : 17.6, pitch: 45, offset: [0, -map.getContainer().clientHeight * .25], bearing: Core.bearing(Core.pointAt(cur.route, at), Core.pointAt(cur.route, at + 40)), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1800 });
   }
+  const c_step = i => cur.route.steps.find(s => Math.abs(s.at - i.along) < 3);
   function card(i, step = '') {
     const box = el('div', { className: 'shot' });
     $('card').hidden = false;
-    $('cardBody').replaceChildren(badge(i), el('b', { textContent: i.title }), el('small', { textContent: `${step}출발 후 ${T.len(i.along)}` }), el('p', { textContent: i.text }), box);
+    const turn = i.move && c_step(i);
+    $('cardBody').replaceChildren(el('div', { className: 'head' }, turn ? el('span', { className: 'tile' }, RouteMap.arrow(turn)) : badge(i), el('div', {}, el('b', { textContent: i.title }), el('small', { textContent: `${step}출발 후 ${T.len(i.along)}` }))), el('p', { textContent: i.text }), box);
     showPhoto(i, box);
   }
 
@@ -253,30 +255,89 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
   }
 
   // ── 3D 브리핑: 주요 지점을 차례로 날아가며 설명한다 ──
+  // 브리핑 중 경로 위를 달리는 차와 지점 표시
+  let ghost = null, ring = null;
+  const marker = className => new maplibregl.Marker({ element: el('div', { className }), rotationAlignment: 'map', pitchAlignment: 'map' });
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  function place(c, at, zoom, turn, drive = true) {
+    const walk = c.mode !== 'car', p = Core.pointAt(c.route, at), q = Core.pointAt(c.route, Math.min(c.route.total, at + (walk ? 12 : 45)));
+    if (drive && ghost) ghost.setLngLat([p.lon, p.lat]).setRotation(turn).addTo(map);
+    return { center: [q.lon, q.lat], zoom: zoom + (walk ? 1 : 0), pitch: 60, bearing: turn };
+  }
+  const heading = (route, at) => { const a = Math.min(at, route.total - 2); return Core.bearing(Core.pointAt(route, a), Core.pointAt(route, a + 60)); };
+  // ms 동안 프레임마다 step(0~1)을 부른다. 다른 지점으로 넘어가거나 끝내면 바로 멈춘다.
+  const animate = (me, turn, ms, step) => new Promise(done => {
+    let start = 0;
+    const frame = now => {
+      if (tour !== me || me.turn !== turn) return done(false);
+      start ||= now;
+      const t = Math.min(1, (now - start) / ms);
+      step(t);
+      if (t < 1) requestAnimationFrame(frame); else done(true);
+    };
+    requestAnimationFrame(frame);
+  });
+  // 앞 지점에서 가까우면 길을 따라 달려가고, 멀면 하늘로 올라 날아간 뒤 천천히 다가간다.
+  async function flyTo(c, me, i) {
+    if (!map) return;
+    const turn = ++me.turn, stop = Math.min(i.along, c.route.total - 2), lead = c.mode === 'car' ? 260 : 70, from = T.approach(stop, lead, 0), ease = { b: map.getBearing() };
+    const toward = (at, k) => ease.b += ((heading(c.route, at) - ease.b + 540) % 360 - 180) * k;
+    map.stop();
+    ring ||= marker('ring'); ring.getElement().dataset.level = i.level; ring.setLngLat([i.lon, i.lat]).addTo(map);
+    if (still.matches) { ease.b = heading(c.route, stop); return map.jumpTo(place(c, Math.max(0, stop - 60), 16.9, ease.b)); }
+    const gap = me.pos == null ? Infinity : from - me.pos;
+    if (gap >= 0 && gap < 1800) {
+      const a = me.pos;
+      if (!await animate(me, turn, 900 + gap * 1.6, t => { const k = t * t * (3 - 2 * t), at = a + gap * k; map.jumpTo(place(c, at, 16.9 - Math.sin(Math.PI * t) * Math.min(1.1, gap / 900), toward(at, .07))); me.pos = at; })) return;
+    } else {
+      ghost?.remove();
+      ease.b = heading(c.route, from);
+      map.flyTo({ ...place(c, from, 16.9, ease.b, false), duration: 2600, curve: 1.3 });
+      if (!await animate(me, turn, 2650, () => {})) return;
+    }
+    await animate(me, turn, 6500, t => { const at = T.approach(stop, lead, t); map.jumpTo(place(c, at, 16.9 + .45 * t, toward(at, .06))); me.pos = at; });
+  }
+  function overview(c) {
+    if (!map) return;
+    const b = new maplibregl.LngLatBounds();
+    c.route.pts.forEach(p => b.extend([p.lon, p.lat]));
+    map.stop(); ghost?.remove(); ring?.remove();
+    map.fitBounds(b, { padding: { top: 110, bottom: 50, left: 60, right: 60 }, pitch: 40, bearing: 0, duration: still.matches ? 0 : 1400 });
+  }
   async function brief() {
     if (!cur) return;
     stopTour();
-    const c = cur, me = tour = { at: 0, go: null };
-    $('tour').hidden = false;
-    $('tourStop').textContent = c.nav.live ? '브리핑 끝' : '건너뛰고 출발';
-    $('briefGo').textContent = '자료를 모으는 중…';
-    await Promise.race([c.ready.then(() => c.photos), new Promise(r => setTimeout(r, 40000))]);
-    if (tour !== me || cur !== c) return;
-    $('briefGo').textContent = '브리핑 다시 듣기';
+    const c = cur, me = tour = { at: 0, go: null, turn: 0, pos: null };
     c.nav.follow = false;
-    const stops = T.key(c.items);
-    fit(c.route);
+    $('tourStop').textContent = c.nav.live ? '브리핑 끝' : '건너뛰고 출발';
+    if (map) ghost ||= marker('ghost');
+    const head = (title, text) => { $('card').hidden = false; $('tour').hidden = false; $('cardBody').replaceChildren(el('div', { className: 'head' }, el('div', {}, el('b', { textContent: title }), el('small', { textContent: text[0] }))), el('p', { textContent: text[1] })); };
+    onTour(0);
+    head(`${c.nav.to.name}까지`, [`${meters(c.route.total)}, 약 ${mins(c.route.duration)}`, '경로를 살펴보는 중입니다.']);
+    overview(c);
+    // 사진은 기다리지 않는다. 주의할 곳 자료만 잠깐 기다리고, 늦게 온 것은 개요를 말하는 동안 합친다.
+    await Promise.race([c.ready, new Promise(r => setTimeout(r, 7000)), new Promise(r => { me.go = r; })]);
+    if (tour !== me || cur !== c) return;
+    const top = T.key(c.items);
+    head(`${c.nav.to.name}까지`, [`${meters(c.route.total)}, 약 ${mins(c.route.duration)}`, `꼭 볼 곳 ${top.length}곳을 차례로 보여 드립니다.`]);
     await say(me, `${c.nav.to.name}까지 경로 브리핑입니다. ${summary()}`);
+    if (tour !== me || cur !== c) return;
+    const stops = T.key(c.items);
     while (tour === me && me.at < stops.length) {
       me.moved = false;
       const i = stops[me.at], n = me.at;
-      look(i);
       card(i, `${n + 1}/${stops.length} · `);
-      await say(me, `${n + 1}번, 출발 후 ${meters(i.along)}. ${i.title}. ${i.text}`);
+      $('tour').hidden = false;
+      onTour(i.along);
+      const flown = flyTo(c, me, i);
+      await say(me, `${i.along < 100 ? '출발하자마자' : `출발 후 ${meters(i.along)}`}, ${i.title.replace(': ', ', ')}. ${i.text}`);
+      // 말이 먼저 끝나면 화면이 지점에 닿을 때까지 기다린다.
+      if (!me.moved && tour === me) await Promise.race([flown, new Promise(r => { me.go = r; })]);
       if (!me.moved) me.at++;
     }
     if (tour !== me) return;
     stopTour();
+    fit(c.route);
     tell('브리핑을 마쳤습니다. 준비되면 안내 시작을 누르세요.');
     if (c.nav.live) c.nav.follow = true;
   }
@@ -292,7 +353,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
       map.fitBounds(b, { padding: { left: innerWidth >= 800 ? 490 : h > 380 ? 75 : pad, right: h > 380 ? 75 : pad, top: h > 380 ? 80 : pad, bottom: h > 380 ? 125 : pad }, pitch: 0, bearing: 0, duration: 1000 });
     }, 200);
   }
-  function stopTour() { const on = tour; tour = null; on?.go?.(); if (on) window.speechSynthesis?.cancel(); $('tour').hidden = true; $('card').hidden = true; $('briefGo').textContent = '3D 브리핑 시작'; }
+  function stopTour() { const on = tour; tour = null; on?.go?.(); ghost?.remove(); ring?.remove(); if (on) { map?.stop(); onTour(null); } if (on) window.speechSynthesis?.cancel(); $('tour').hidden = true; $('card').hidden = true; }
   const jump = d => { if (tour) { tour.at = Math.max(0, tour.at + d); tour.moved = true; tour.go?.(); } };
 
   // ── 이동 중: 다가오는 위험을 속도에 맞춰 미리 알린다 ──

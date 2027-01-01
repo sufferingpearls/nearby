@@ -47,11 +47,11 @@ main{align-self:end;max-height:min(68dvh,calc(100% - 24px));overflow-y:auto;scro
 #tabs button{background:none;color:var(--soft);padding:0;border-radius:0;font-size:18px;font-weight:700}#tabs button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -3px var(--ink)}
 /* 길 안내판 */
 #guide{padding:0 0 4px}#guide p{margin:0}
-#strip{position:relative;height:14px;margin:2px 0 12px}
-#strip::before{content:"";position:absolute;inset:5px 0;border-radius:2px;background:var(--route)}
-#strip i{position:absolute;top:5px;height:4px;min-width:4px}#strip .done{left:0;background:light-dark(#b9c0cb,#4a5261);border-radius:2px}#strip .w2{background:#ffb400;top:3px;height:8px;border-radius:1px}#strip .w3{background:#ff3b3b;top:1px;height:12px;border-radius:1px}
-#strip .rest{top:3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--bg);border:2px solid var(--route)}
-#strip .now{top:0;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1px var(--line)}
+.strip{position:relative;height:14px;margin:2px 0 12px}
+.strip::before{content:"";position:absolute;inset:5px 0;border-radius:2px;background:var(--route)}
+.strip i{position:absolute;top:5px;height:4px;min-width:4px}.strip .done{left:0;background:light-dark(#b9c0cb,#4a5261);border-radius:2px}.strip .w2{background:#ffb400;top:3px;height:8px;border-radius:1px}.strip .w3{background:#ff3b3b;top:1px;height:12px;border-radius:1px}
+.strip .rest{top:3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--bg);border:2px solid var(--route)}
+.strip .now{top:0;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1px var(--line)}
 #step{display:flex;gap:16px;align-items:center}
 #turn:empty,#lanes:empty,#guideNext:empty,#restNext:empty,#ahead:empty{display:none}
 #guide svg,#lanes svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
@@ -106,16 +106,21 @@ body[data-nav=live] .me{width:50px;height:50px;border:0;border-radius:0;box-shad
 .bars{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 12px;margin:6px 0;font-size:14px}.bars dd{margin:0;display:flex;align-items:center;gap:8px}.bars i{height:10px;min-width:2px;border-radius:2px;background:var(--route)}
 .shot figure{margin:8px 0}.shot img,.shot video{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:18px;background:var(--fill)}.shot figcaption{font-size:13px;color:var(--soft);margin-top:6px}.shot a{display:inline-block;padding:6px 0}.shot>small{display:block}
 #card{z-index:2;align-self:end;justify-self:start;width:min(400px,calc(100% - 20px));max-height:calc(100% - 20px);overflow:auto;margin:10px 10px max(10px,env(safe-area-inset-bottom));padding:18px;border-radius:28px}
-#card b{font-size:20px;line-height:1.3}#card small{display:block}#card .lv{margin-right:8px}#cardClose{float:right}#tour{margin-top:12px}#tourStop{flex:1;background:var(--ink);color:var(--bg);font-weight:700}
+#card b{font-size:20px;line-height:1.3}#card small{display:block}#card .head{display:flex;gap:14px;align-items:center;margin-bottom:10px}#card .tile{flex:none;width:62px;height:62px;padding:10px;border-radius:18px;background:var(--route);color:#fff}#card .tile svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}body:not(.touring) #tourStrip{display:none}.touring #cardClose{position:absolute;right:14px;top:34px}.touring #card .head{padding-right:76px}.touring #card .shot img{max-height:150px}.touring #tools{display:none}#cardClose{float:right}#tour{margin-top:12px}#tourStop{flex:1;background:var(--ink);color:var(--bg);font-weight:700}
 /* 단계마다 필요한 것만. 기본은 지도와 말하기 한 줄, 나머지는 #more를 눌렀을 때 */
 body:has(#card:not([hidden])) :is(main,#reply){display:none}
 body:not([data-sheet=open]) :is(#mineBox,#tabs,#about,#follow,#kakao,#likeBox,#filters,#recBox,#nearBox,#status,#retry,#tripForm,#tripFound,#addr,#act span,#ahead li:nth-child(n+2),#brief>:not(#briefGo)){display:none}
 body:not([data-sheet=open]) #near-pane:not(:has(#act:not([hidden]))){display:none}
 body:is([data-nav=plan],[data-nav=live]) :is(#mineBox,#tripForm,#tabs,#recent,.pin,.sel,#preview:not(.on)),body[data-nav=live] :is(#tripFound,#about),body[data-tab=trip] .pin,body[data-tab=near] #recent{display:none}
-body[data-nav=plan] #strip .now{display:none}
+body[data-nav=plan] #guide .strip .now{display:none}
 body[data-nav=plan]:not([data-sheet=open]) #askForm,body[data-nav=live]:not([data-sheet=open]) :is(#trip-pane,#ask){display:none}
 body[data-nav=plan]:not([data-sheet=open]) #briefGo{margin-top:8px}
 body[data-nav=live]:not([data-sheet=open]) #mic{flex:1}body[data-nav=live] #askForm{margin-top:12px}body[data-nav=live] #guideLeft{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(pointer:coarse){.maplibregl-ctrl-group{display:none}}
 @media(min-width:800px){main,#card{justify-self:start;width:420px;margin:16px}#reply{justify-self:center;align-self:start;margin-top:16px}#speed{justify-self:end;margin-right:130px}.maplibregl-ctrl-top-left{display:none}}
 @media(prefers-reduced-transparency:reduce){:root{--glass:var(--bg)}}
+/* 브리핑 비행: 달리는 차와 지점 표시 */
+.ghost{width:46px;height:46px;pointer-events:none;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M22 4 37 38 22 31 7 38Z' fill='%230a0c10' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.ring{width:110px;height:110px;pointer-events:none}.ring::before,.ring::after{content:"";position:absolute;inset:0;border-radius:50%;border:5px solid var(--route);animation:ring 2.4s ease-out infinite}.ring::after{animation-delay:1.2s}.ring[data-level="2"]::before,.ring[data-level="2"]::after{border-color:#ffb400}.ring[data-level="3"]::before,.ring[data-level="3"]::after{border-color:#ff3b3b}
+@keyframes ring{from{transform:scale(.25);opacity:1}to{transform:scale(1);opacity:0}}
+@media(prefers-reduced-motion:reduce){.ring::before,.ring::after{animation:none}}

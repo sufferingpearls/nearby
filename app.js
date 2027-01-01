@@ -10,7 +10,7 @@
   const EMPTY = { type: 'FeatureCollection', features: [] };
   let map = null, ready = false, flat = false, pins = [], picked = null, poiSource = null;
   try {
-    map = new maplibregl.Map({ container: 'map', style: STYLE, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), center: [126.9779, 37.5663], zoom: 16, pitch: 55, bearing: -15, maxPitch: 70, attributionControl: { compact: matchMedia('(max-width:799px)').matches, customAttribution: '장소 정보 © OpenStreetMap 기여자' } }); // 위치를 모를 때: 서울시청
+    map = new maplibregl.Map({ container: 'map', style: STYLE, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), center: [126.9779, 37.5663], zoom: 16, pitch: 55, bearing: -15, maxPitch: 60, attributionControl: { compact: matchMedia('(max-width:799px)').matches, customAttribution: '장소 정보 © OpenStreetMap 기여자' } }); // 위치를 모를 때: 서울시청
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-left');
     map.on('load', () => {
       const layers = map.getStyle().layers, label = layers.find(l => l.type === 'symbol')?.id;
@@ -75,6 +75,7 @@
       else if (type === 'symbol' && !/shield/.test(id)) { set(id, 'text-color', c.text); set(id, 'text-halo-color', c.halo); set(id, 'text-halo-width', 1.4); }
     }
     if (map.getLayer('solid')) set('solid', 'fill-extrusion-color', c.solid);
+    map.setSky(night() ? { 'sky-color': '#05070b', 'horizon-color': '#1a2230', 'sky-horizon-blend': .7, 'atmosphere-blend': 0 } : { 'sky-color': '#a9c3e6', 'horizon-color': '#eef2f7', 'sky-horizon-blend': .8, 'atmosphere-blend': 0 });
     map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: night() ? .15 : .25 });
     RouteMap.theme(map, night());
   }
@@ -398,10 +399,18 @@
   const show = text => { clearTimeout(hush); $('reply').textContent = text; $('reply').hidden = !text; hush = setTimeout(() => { $('reply').hidden = true; }, 15000); };
   const tell = (text, queue) => { show(text); if (text) speak(text, queue); };
   // 경로 전체를 줄인 띠: 지나온 길, 주의 구간, 휴게소, 지금 위치
-  function drawStrip() {
+  function strip(box, now, done) {
     const r = nav?.route, pct = m => Math.max(0, Math.min(100, m / r.total * 100)) + '%', part = (className, from, to) => { const i = el('i', { className }); i.style.left = pct(from); if (to != null) i.style.width = pct(to - from); return i; };
-    $('strip').hidden = !r;
-    if (r) $('strip').replaceChildren(part('done', 0, nav.live ? nav.along : 0), ...RouteMap.spans(Trip.items(), nav.mode, r.total).map(s => part('w' + s.level, s.from, s.to)), ...Trip.rests().filter(x => x.full).map(x => part('rest', x.along)), part('now', nav.along));
+    box.hidden = !r;
+    if (r) box.replaceChildren(part('done', 0, done), ...RouteMap.spans(Trip.items(), nav.mode, r.total).map(s => part('w' + s.level, s.from, s.to)), ...Trip.rests().filter(x => x.full).map(x => part('rest', x.along)), part('now', now));
+  }
+  const drawStrip = () => strip($('strip'), nav?.along, nav?.live ? nav.along : 0);
+  // 브리핑 중에는 건물을 또렷하게 세운다. along이 null이면 브리핑이 끝난 것.
+  function onTour(along) {
+    const on = along != null;
+    document.body.classList.toggle('touring', on);
+    if (on) { if (flat) setDim(false); strip($('tourStrip'), along, along); }
+    if (ready && map.getLayer('solid')) map.setPaintProperty('solid', 'fill-extrusion-opacity', on ? .92 : nav ? .45 : .8);
   }
   function drawRoute() {
     drawStrip();
@@ -600,7 +609,7 @@
     for (const x of list) speechSynthesis.speak(x);
     setTimeout(done, 4000 + text.length * 220);
   });
-  const Trip = TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), prefs: () => mine });
+  const Trip = TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), prefs: () => mine });
   const Place = Here.HereUI({ tell, getJSON, overpass, loadAddress, meters, state: () => ({ me, dir: me?.dir, live: nav?.live, route: nav?.live ? nav.route : null, along: nav?.along || 0 }) });
   async function goLive() {
     if (!nav?.route || nav.live) return;
@@ -682,11 +691,12 @@
   dress();
   // 판이 지도를 덮는 만큼 지도의 중심을 밀어 올린다.
   const wide = matchMedia('(min-width:800px)');
-  new ResizeObserver(() => {
-    const h = document.querySelector('main').offsetHeight;
+  const cover = new ResizeObserver(() => {
+    const h = document.querySelector('main').offsetHeight || $('card').offsetHeight;
     document.documentElement.style.setProperty('--sheet', wide.matches || !h ? '0px' : h + 10 + 'px');
     map?.setPadding(wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom: Math.min(h, innerHeight * .68), left: 0, top: 0, right: 0 });
-  }).observe(document.querySelector('main'));
+  });
+  cover.observe(document.querySelector('main')); cover.observe($('card'));
   $('forget').onclick = () => { $('tripTo').value = ''; mine.recent = []; mine.trouble = []; keep(); drawMine(); };
   $('sound').onclick = () => { sound = !sound; $('sound').ariaPressed = String(sound); $('sound').textContent = sound ? '소리 켬' : '소리 끔'; if (!sound) window.speechSynthesis?.cancel(); };
 

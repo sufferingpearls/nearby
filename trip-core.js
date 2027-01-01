@@ -280,10 +280,22 @@
     return out;
   }
   // 브리핑에서 먼저 볼 지점: 위험한 순으로 고른 뒤 지나는 순서로 보여 준다.
-  const key = (items, n = 10) => [...items].sort((a, b) => b.level - a.level || !!b.mine - !!a.mine || a.along - b.along).slice(0, n).sort((a, b) => a.along - b.along);
+  // 브리핑할 곳: 급한 것, 내가 고른 것 순. 같은 순위면 이미 고른 곳에서 먼 것부터 골라 경로 전체에 퍼지게 한다.
+  function key(items, n = 10) {
+    const serious = items.filter(i => i.level > 1 || i.mine), left = serious.length >= 3 ? serious : [...items], out = [];
+    const far = i => Math.min(...out.map(o => Math.abs(o.along - i.along)), i.along + 1e7);
+    while (left.length && out.length < n) {
+      let best = 0;
+      left.forEach((i, k) => { const b = left[best]; if ((i.level - b.level || !!i.mine - !!b.mine || far(i) - far(b)) > 0) best = k; });
+      out.push(left.splice(best, 1)[0]);
+    }
+    return out.sort((a, b) => a.along - b.along);
+  }
+  // 브리핑 비행: 지점 앞 lead(m)에서 시작해 지점에 다가가며 느려진다. t는 0~1, 돌려주는 값은 경로 위 거리.
+  const approach = (stop, lead, t) => { const from = Math.max(0, stop - lead), k = 1 - (1 - Math.max(0, Math.min(1, t))) ** 2.2; return from + (stop - from) * k; };
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, rests, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
+  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, rests, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, approach, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

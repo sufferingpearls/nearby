@@ -87,4 +87,10 @@ assert(T.sameRoad(route, route)); assert(!T.sameRoad(route, { ...route, pts: rou
   const row = (x, y, full, name) => { const p = at(x, y); return [p.lat, p.lon, full, name]; };
   assert.deepEqual(T.rests([row(80, 100, 1, '상행'), row(-80, 100, 1, '하행'), row(900, 100, 1, '먼 곳')], route).map(r => r.name), ['상행']);
 }
+assert.equal(T.approach(1000, 260, 0), 740); assert.equal(T.approach(1000, 260, 1), 1000); assert.equal(T.approach(100, 260, 0), 0); assert(T.approach(1000, 260, .5) > 870);
+{ // 브리핑은 출발지 근처에 몰리지 않는다
+  const near = Array.from({ length: 30 }, (_, k) => ({ level: 2, along: 1000 + k * 100 })), rest = [{ level: 2, along: 200000 }, { level: 2, along: 390000 }, { level: 3, along: 300000 }];
+  const got = T.key([...near, ...rest], 5).map(i => i.along);
+  for (const r of rest) assert(got.includes(r.along)); assert.equal(got.length, 5);
+}
 console.log('ok');
