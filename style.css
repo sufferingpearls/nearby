@@ -135,3 +135,10 @@ body[data-nav=live]:not([data-sheet=open]) #more span{font-size:20px;font-weight
 .whole :is(#more,#askForm,#trip-pane,#strip,#prep,#ahead,#routes,#guideNext,#guide .row>:not(#go)){display:none!important}.whole #guide{padding-top:14px}.whole #guide .row{margin-top:10px}
 body[data-sheet=open][data-tab=trip]:not([data-nav=plan],[data-nav=live]) #askForm{display:none}
 @media(max-height:720px){body[data-nav=plan] #mini{width:72px}}
+/* 목적지 후보 */
+#picks{padding-top:16px}#picks .head{display:flex;align-items:center;justify-content:space-between;gap:12px}#picks h2{font-size:20px;line-height:1.3}#picksClose{flex:none}#picksNote{margin-top:4px;font-size:14px;color:var(--soft)}
+#picksList{list-style:none;margin:10px 0 12px;padding:0;display:grid;gap:8px;max-height:38dvh;overflow-y:auto;scrollbar-width:none}
+#picksList button{display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 12px;align-items:center;width:100%;min-height:60px;padding:9px 16px;text-align:left;line-height:1.35;border-radius:18px}#picksList b{grid-row:1/3;font:600 28px/1 var(--num);color:var(--link)}#picksList span{font-weight:700}#picksList small{font-size:14px;color:var(--soft)}
+.pick{min-width:38px;min-height:38px;padding:0;border-radius:50%;background:var(--ink);color:var(--bg);font:600 19px/1 var(--num);border:2px solid var(--bg);box-shadow:var(--shadow)}
+.picking :is(#more,#recent,#tabs,#trip-pane,#near-pane,#about,#ahead,#sight,#strip,.pin,.sel){display:none!important}.picking:not([data-nav=live]) :is(#guide,#askForm #ask,#askForm #askGo){display:none!important}.picking #mic{flex:1}
+.picking[data-nav=live]{& #guideNext,& #guideLeft,& #restNext,& #lanes{display:none}& #guide{padding-top:14px}& #picks{padding-top:8px}& #picksList{margin:6px 0 0;gap:4px}& #picksList button{min-height:54px;padding:6px 14px}}

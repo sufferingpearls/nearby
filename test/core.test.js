@@ -121,4 +121,19 @@ assert.equal(C.command('안성휴게소까지 가자').type, 'find');
   for (const q of ['강남역', '부산', '성심당 본점', '롯데월드타워', '서울 중구 세종대로 110']) assert(!C.isKind(q), q);
 }
 for (const s of ['전체 경로 보여줘', '전체경로보기', '길 전체 보여 줘']) assert.equal(require('../core.js').command(s).type, 'whole', s);
+{ // 목적지 후보
+  const C = require('../core.js'), at = { lat: 37.5547, lon: 126.969 };
+  const r = (name, lat, lon, category, type, rest) => ({ name, lat: String(lat), lon: String(lon), category, type, display_name: [name, ...rest.split(',')].join(', ') + ', 대한민국' });
+  const gn = [[37.4942, 127.0296], [37.5002, 127.0268], [37.4975, 127.0268]].map(([a, b]) => r('강남역', a, b, 'highway', 'bus_stop', '강남대로,역삼1동,강남구,서울특별시,06241'));
+  assert.equal(C.picks([...gn, r('강남역 일대 공사', 37.5, 126.99, 'landuse', 'construction', '반포동,서초구,서울특별시')], '강남역', at).length, 1, '정류장은 한 곳');
+  const mk = C.picks([r('중앙시장', 36.3283, 127.4344, 'highway', 'bus_stop', '원동,중앙동,동구,대전광역시'), r('중앙시장', 37.567, 127.0196, 'building', 'roof', '퇴계로83길,황학동,중구,서울특별시,04576'), r('중앙시장', 35.8442, 129.2062, 'amenity', 'marketplace', '화랑로,노서동,성건동,경주시,경상북도'), r('중앙시장', 35.8439, 129.2069, 'highway', 'bus_stop', '금성로,노서동,성건동,경주시,경상북도')], '중앙시장', at);
+  assert.deepEqual(mk.map(p => p.area), ['서울특별시 중구 황학동', '경상북도 경주시 성건동', '대전광역시 동구 중앙동']);
+  assert.equal(mk[0].road, '퇴계로83길'); assert.equal(mk[1].kind, '시장');
+  assert.equal(C.picks([r('부산광역시', 35.18, 129.07, 'boundary', 'administrative', ''), r('부산식당', 37.5, 127, 'amenity', 'restaurant', '중구,서울특별시')], '부산', at)[0].name, '부산광역시');
+  const ad = C.picks([r('서울특별시청', 37.5667, 126.9784, 'amenity', 'townhall', '110,세종대로,중구,서울특별시'), r('서울도서관', 37.5663, 126.9778, 'amenity', 'library', '110,세종대로,중구,서울특별시')], '서울 중구 세종대로 110', at);
+  assert.equal(ad.length, 1); assert.equal(ad[0].name, '서울 중구 세종대로 110');
+  const seen = C.picks([r('중앙시장', 35.8442, 129.2062, 'amenity', 'marketplace', '성건동,경주시,경상북도')], '중앙시장', at, [{ name: '중앙시장 · 성건동', lat: 35.8442, lon: 129.2063 }]);
+  assert.equal(seen.length, 1); assert(seen[0].past && seen[0].area.includes('경주시'));
+  assert.equal(C.looser('스타벅스 강남점'), '스타벅스 강남'); assert.equal(C.looser('성심당 본점'), '성심당'); assert.equal(C.looser('강남역'), '');
+}
 console.log('ok');

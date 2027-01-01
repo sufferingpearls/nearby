@@ -334,6 +334,31 @@
     if (/추천|뭐|할\s?만/.test(q)) return { type: 'recommend' };
     return { type: 'find', q, go };
   }
+  // 검색 결과를 목적지 후보로 정리한다. 이름이 맞는 곳만 남기고, 한 곳에 딸린 정류장·출입구는 하나로 묶는다.
+  const KIND = { cafe: '카페', restaurant: '음식점', fast_food: '음식점', marketplace: '시장', hospital: '병원', school: '학교', university: '대학교', bus_stop: '버스 정류장', station: '역', hotel: '숙소', parking: '주차장', fuel: '주유소', bank: '은행', pharmacy: '약국', bakery: '빵집', supermarket: '마트', convenience: '편의점', park: '공원', museum: '박물관', townhall: '관공서', administrative: '지역' };
+  function picks(rows, q, from, past = []) {
+    const flat = t => (t || '').replace(/\s/g, ''), want = flat(q), address = /\d(번지|번길)?$/.test(q.trim());
+    let list = rows.filter(r => r.type !== 'construction').map(r => {
+      const all = (r.display_name || '').split(', '), name = r.name || all[0], place = all.slice(all[0] === name ? 1 : 0).filter(x => !/^\d{5}$|^대한민국$/.test(x)).reverse();
+      const road = all.find(x => /[가-힣\d](로|길)$/.test(x)), no = all.find(x => /^(지하)?\d{1,4}(-\d+)?$/.test(x));
+      return { name, lat: +r.lat, lon: +r.lon, full: r.display_name || '', area: place.slice(0, 3).join(' '), dong: place[2] || place[1] || place[0] || '', road: road ? road + (no ? ' ' + no : '') : '', kind: KIND[r.type] || '', stop: /^(highway|railway|public_transport|junction)$/.test(r.category), halt: r.type === 'bus_stop', admin: r.category === 'boundary', exact: flat(name) === want || (r.category === 'boundary' && want.length > 1 && flat(name).startsWith(want)) };
+    });
+    if (address) return list.slice(0, 1).map(p => ({ ...p, name: q }));
+    const exact = list.some(p => p.exact);
+    if (exact) list = list.filter(p => p.exact);
+    for (const p of list) p.d = from ? distance(from, p) : null;
+    if (exact) list.sort((a, b) => a.halt - b.halt || (a.d ?? 0) - (b.d ?? 0));
+    const kept = [];
+    for (const p of [...past.map(r => ({ ...r, full: '', past: true, d: from ? distance(from, r) : null })), ...list]) {
+      const twin = kept.find(k => k.all.some(m => distance(m, p) < (m.stop || p.stop ? 700 : 80)));
+      if (!twin) { kept.push({ ...p, all: [p] }); continue; }
+      twin.all.push(p);
+      if (twin.past && !twin.area) Object.assign(twin, { area: p.area, dong: p.dong, road: p.road, kind: p.kind, full: p.full, stop: p.stop });
+    }
+    return kept.map(({ all, ...p }) => p);
+  }
+  // '스타벅스 강남점'처럼 지점 이름으로 못 찾으면 이렇게 바꿔 한 번 더 찾는다.
+  const looser = q => { const m = q.trim().match(/^(.+?)\s+(\S+)점$/); return !m ? '' : /^(본|지|분|직영)$/.test(m[2]) ? m[1] : `${m[1]} ${m[2]}`; };
   // '맛집', '카페'처럼 종류를 말한 것인가. 아니면 가려는 곳의 이름으로 본다.
   const isKind = q => !!interest(q.trim()) || /(맛집|카페|식당|술집|놀거리|볼거리|놀\s?곳|갈\s?만한\s?곳)$/.test(q.trim());
   function find(places, from, q) {
@@ -351,7 +376,7 @@
     [/갈라집니다/g, '갈라져요'], [/꺾습니다/g, '꺾어요'], [/만납니다/g, '만나요'], [/지납니다/g, '지나가요'], [/건넙니다/g, '건너요'], [/않습니다/g, '않아요'], [/않았습니다/g, '않았어요'], [/같습니다/g, '같아요'], [/바꿨습니다/g, '바꿨어요'], [/넣었습니다/g, '넣었어요'], [/뺐습니다/g, '뺐어요'], [/엽니다/g, '열게요'],
     [/(.)입니다/g, (_, c) => c + ((c.charCodeAt(0) - 0xac00) % 28 > 0 || !/[가-힣]/.test(c) ? '이에요' : '예요')]];
   function spoken(text) {
-    let t = text.replace(/\(([^)]*)\)/g, ', $1,').replace(/·/g, ', ').replace(/(\d+(?:\.\d+)?)km\b/g, '$1킬로미터').replace(/(\d+)m\b/g, '$1미터').replace(/(\d{3,})미터/g, (_, n) => `${Math.round(n / 50) * 50}미터`).replace(/(\d)\.0킬로/g, '$1킬로');
+    let t = text.replace(/\(([^)]*)\)/g, ', $1,').replace(/\s*·\s*/g, ', ').replace(/(\d+(?:\.\d+)?)km\b/g, '$1킬로미터').replace(/(\d+)m\b/g, '$1미터').replace(/(\d{3,})미터/g, (_, n) => `${Math.round(n / 50) * 50}미터`).replace(/(\d)\.0킬로/g, '$1킬로');
     for (const [a, b] of TALK) t = t.replace(a, b);
     return t.replace(/,\s*([.,])/g, '$1').replace(/\s+/g, ' ').trim();
   }
@@ -378,6 +403,6 @@
     const to = p(q.get('to')), from = p(q.get('from'));
     return to && !(q.has('from') && !from) ? { to, from, mode: q.get('by') === 'walk' ? 'walk' : 'car' } : null;
   }
-  const api = { isKind, roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { picks, looser, isKind, roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
