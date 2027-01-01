@@ -185,8 +185,14 @@
     return name ? `${side.replace(/ ?방향으로$|으로$/, '')}, ${exit}${name} 방향으로 ${verb}` : `${side} ${exit}${verb}`;
   }
   // OSRM 응답을 안내에 쓸 형태로: 좌표, 누적 거리, 단계별 시작 지점(출발점에서의 거리)
-  function toRoute(json) {
-    const r = json.routes?.[0];
+  // 길이가 긴 도로 이름 둘. 여러 경로를 구별해 부를 때 쓴다.
+  function via(steps) {
+    const sum = {};
+    for (const s of steps) { const n = (s.name || s.ref || '').split(';')[0].trim(); if (n) sum[n] = (sum[n] || 0) + s.distance; }
+    return Object.entries(sum).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join(', ');
+  }
+  const toRoutes = json => (json.routes || []).map(r => toRoute(json, r));
+  function toRoute(json, r = json.routes?.[0]) {
     if (json.code !== 'Ok' || !r || r.geometry.coordinates.length < 2) throw new Error('경로 없음');
     const pts = r.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })), cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distance(pts[i - 1], pts[i]));
@@ -198,7 +204,7 @@
       steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s), say: stepSay(s), type: s.maneuver.type, modifier: s.maneuver.modifier, road: s.name || '', dest: signpost(s), exit: (s.exits || '').split(/[;,]/)[0], fork: s.intersections?.[0] });
       at += s.distance;
     }
-    return { pts, cum, total, steps, duration };
+    return { pts, cum, total, steps, duration, via: via(r.legs[0].steps) };
   }
   function pointAt(route, d) {
     const { pts, cum, total } = route, x = Math.max(0, Math.min(d, total));
@@ -263,6 +269,18 @@
       const by = /줄여|작게|낮춰|낮게|크다|큰데|너무\s?커|시끄/.test(text) ? -1 : /키워|크게|높여|안\s?들|작다|작아/.test(text) ? 1 : 0;
       if (by) return { type: 'volume', by };
     }
+    // 가는 중에 길이나 목적지를 바꾼다
+    const turn = text.match(/(?:목적지|도착지)(?:를|을|는)?\s*(.+?)\s*(?:으로|로)?\s*(?:바꿔|변경|바꾸|바꿀|수정)/);
+    if (turn) return { type: 'trip', from: '', to: turn[1].replace(/(으로|로)$/, '').trim(), brief: false };
+    if (/재\s?(탐색|설정)|(경로|길).*(다시\s?(찾|검색|잡|짜)|바꿔|바꾸|변경|새로)|다시\s?(탐색|검색)|(다른|딴)\s?(길|경로)|우회/.test(text)) return { type: 'reroute', other: /다른|딴|우회/.test(text) };
+    if (/거기|그리로|그쪽으로/.test(text) && /가|안내/.test(text)) return { type: 'there' };
+    // 지금 지나는 곳에 대한 질문
+    if (!/까지|추천|할\s?만|할까|하지|하면|먹|놀|위험|사고|공사|속도|막혀|CCTV/i.test(text)) {
+      if (/(여기|지금|이\s?(길|도로|동네|다리|곳)|현재).*(어디|이름|무슨\s?(동|길|도로))|어느\s?(동네|동|구|도시)|무슨\s?(동네|동이|길이|도로)|어디\s?(쯤|지나)/.test(text)) return { type: 'where' };
+      if (/(여기|이\s?(동네|곳|근처|지역|건물|다리|산|강|주변)|저\s?(건물|산|강|다리|곳|섬)|저기|저거|저게|지나(는|가는|고)|방금|(오른|왼)쪽에?).*(뭐|뭔|무엇|무슨|유명|역사|유래|설명|이야기|얘기|소개|볼거리|알려)|^(또|다른)\s?(뭐|거|곳|이야기|얘기)/.test(text)) return { type: 'story' };
+      const about = text.trim().match(/^(.{2,20}?)(?:에\s?(?:대해|관해)|의?\s?(?:역사|유래)|(?:이|가|은|는|란|이란)\s?(?:뭐|뭔|무엇|어떤\s?곳))/);
+      if (about && !/^(내|오늘|지금|다음|앞|관심사)/.test(about[1])) return { type: 'topic', name: about[1].trim() };
+    }
     const ask = ASK.find(([, r]) => r.test(text));
     if (ask && !/브리핑|까지.*(가자|안내|데려)/.test(text)) return { type: 'ask', about: ask[0] };
     if (WALK.test(text)) return { ...command(text.replace(WALK, ' ') + ' 가자'), walk: true };
@@ -314,6 +332,6 @@
     const score = v => (/natural|neural|online/i.test(v.name) ? 50 : 0) + (/premium|프리미엄/i.test(v.name + v.voiceURI) ? 45 : 0) + (/enhanced|고품질|향상/i.test(v.name + v.voiceURI) ? 40 : 0) + (/siri/i.test(v.name + v.voiceURI) ? 35 : 0) + (/google/i.test(v.name) ? 30 : 0) + (/yuna|유나|sunhi|injoon|hyunsu/i.test(v.name) ? 10 : 0) - (/compact|eloquence|espeak|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/i.test(v.name + v.voiceURI) ? 40 : 0);
     return list.filter(v => /^ko/i.test(v.lang)).sort((a, b) => score(b) - score(a));
   }
-  const api = { spoken, speedOf, voices, carLinks, toRoute, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { spoken, speedOf, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

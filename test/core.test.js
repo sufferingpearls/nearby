@@ -82,4 +82,10 @@ assert.equal(C.command('몇 킬로 남았어').about, 'eta'); assert.equal(C.com
 for (const [q, by] of [['소리 줄여 줘', -1], ['소리가 너무 큰데', -1], ['볼륨 키워', 1], ['소리 크게 해 줘', 1], ['목소리 작게', -1]]) assert.deepEqual(C.command(q), { type: 'volume', by }, q);
 for (const q of ['브리핑 건너뛰기', '건너뛰어', '브리핑 없이', '바로 출발']) assert.equal(C.command(q).type, 'skip', q);
 assert.equal(C.command('브리핑 해 줘').type, 'brief');
+for (const [q, type] of [['경로 재설정', 'reroute'], ['경로 다시 찾아 줘', 'reroute'], ['다른 길로 가자', 'reroute'], ['여기 어디야', 'where'], ['지금 지나는 동네 이름이 뭐야', 'where'], ['이 동네는 뭐가 유명해', 'story'], ['저 건물 뭐야', 'story'], ['또 뭐 있어', 'story'], ['남산타워에 대해 알려줘', 'topic'], ['숭례문은 뭐야', 'topic'], ['거기로 가자', 'there'], ['근처 주유소 있어?', 'find'], ['화장실 어디야', 'find'], ['목적지를 대전역으로 바꿔 줘', 'trip'], ['이 근처 뭐 할만해', 'recommend'], ['2번', 'pick'], ['앞에 위험한 곳 있어', 'ahead'], ['서울역까지 가자', 'find'], ['여기서 남산까지 브리핑', 'trip']]) assert.equal(C.command(q).type, type, q);
+assert.equal(C.command('목적지를 대전역으로 바꿔 줘').to, '대전역'); assert.equal(C.command('숭례문은 뭐야').name, '숭례문'); assert.equal(C.command('다른 길로 가자').other, true);
+const H = require('../here.js'), here = { lat: 37.5, lon: 127 };
+assert.equal(H.side(here, { lat: 37.5, lon: 127.01 }, 0), '오른쪽'); assert.equal(H.side(here, { lat: 37.5, lon: 127.01 }, 180), '왼쪽'); assert.equal(H.side(here, { lat: 37.51, lon: 127 }, 0), '앞쪽'); assert.equal(H.side(here, here, null), '');
+assert.equal(H.brief('숭례문(崇禮門, 영어: Sungnyemun (Gate))은 조선의 수도였던 한양의 4대문 중의 하나이다. 1398년에 세웠다. 세 번째 문장이다.'), '숭례문은 조선의 수도였던 한양의 4대문 중의 하나이다. 1398년에 세웠다.');
+assert.equal(H.facility('기름 넣을 데 있어'), '주유소');
 console.log('ok');

@@ -82,4 +82,5 @@ assert.equal(T.forecastPoints({ ...route, total: 400000 }).length, 12);
   assert.equal(go(60, 50, 1005000).warn, true); assert.equal(go(60, 50, 1010000).warn, false); assert.equal(go(60, 50, 1066000).warn, true);
   assert.equal(go(60, 30, 1067000).warn, false); assert.equal(go(60, 30, 1070000).warn, true); assert.deepEqual(go(null, 30, 1071000), { over: false, warn: false }); assert.equal(go(90, null, 1072000).over, false);
 }
+assert(T.sameRoad(route, route)); assert(!T.sameRoad(route, { ...route, pts: route.pts.map(p => ({ ...p, lon: p.lon + .01 })) }));
 console.log('ok');

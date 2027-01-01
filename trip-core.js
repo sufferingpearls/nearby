@@ -36,6 +36,12 @@
     return [C.pointAt(route, from), ...mid, C.pointAt(route, to)];
   }
 
+  // b가 a와 사실상 같은 길인지: b 위의 점 가운데 97% 넘게 a에서 40m 안에 있으면 같다고 본다.
+  function sameRoad(a, b) {
+    let hit = 0;
+    for (let i = 0; i < 80; i++) if (nearest(a, C.pointAt(b, b.total * i / 79), 40)) hit++;
+    return hit >= 78;
+  }
   function hazardQuery(route, mode, from, to) {
     const line = simplify(slice(route, from, to), 6).map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(',');
     const a = r => `(around:${r},${line})`;
@@ -267,6 +273,6 @@
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
+  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

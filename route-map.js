@@ -39,9 +39,11 @@
       g.lineWidth = 3.6; g.strokeStyle = ink; g.stroke(new Path2D('M18 13v7M18 24.5v.1'));
     }), { pixelRatio: 2 });
     map.addImage('chevron', canvas(14, 14, g => { g.strokeStyle = '#fff'; g.lineWidth = 2.6; g.stroke(new Path2D('M5 3l5 4-5 4')); }), { pixelRatio: 2 });
-    for (const id of ['r-line', 'r-done', 'r-caution', 'r-signs', 'r-warn']) map.addSource(id, { type: 'geojson', data: empty });
+    for (const id of ['r-alt', 'r-line', 'r-done', 'r-caution', 'r-signs', 'r-warn']) map.addSource(id, { type: 'geojson', data: empty });
     const w = k => ['interpolate', ['linear'], ['zoom'], 6, 4 * k, 13, 7 * k, 17, 15 * k], round = { 'line-cap': 'round', 'line-join': 'round' };
     const add = (id, source, color, k, extra = {}) => map.addLayer({ id, type: 'line', source, layout: round, paint: { 'line-color': color, 'line-width': w(k), ...extra } });
+    add('r-alt-edge', 'r-alt', '#fff', 1.3);
+    add('r-alt', 'r-alt', '#6d7b80', .9);
     add('r-done', 'r-done', COLOR.done, .8);
     add('r-edge', 'r-line', COLOR.edge, 1.7);
     add('r-line', 'r-line', COLOR.route, 1);
@@ -74,9 +76,10 @@
     return [{ at: 0, name: from || '출발', end: true, rank: 0 }, { at: route.total, name: to || '도착', end: true, rank: 0 }, ...out];
   }
   function draw(map, T, C, nav, items, along = 0) {
-    if (!nav?.route) return ['r-line', 'r-done', 'r-caution', 'r-signs', 'r-warn'].forEach(id => set(map, id, []));
+    if (!nav?.route) return ['r-alt', 'r-line', 'r-done', 'r-caution', 'r-signs', 'r-warn'].forEach(id => set(map, id, []));
     const { route, mode } = nav, at = Math.min(along, route.total - 1);
     set(map, 'r-line', [line(T.slice(route, at, route.total))]);
+    set(map, 'r-alt', (nav.choices || []).filter(c => !c.now).map(c => line(c.route.pts)));
     set(map, 'r-done', at > 0 ? [line(T.slice(route, 0, at))] : []);
     set(map, 'r-caution', spans(items, mode, route.total).filter(s => s.to > at).map(s => line(T.slice(route, Math.max(at, s.from), s.to), { level: s.level })));
     set(map, 'r-signs', signs(route, nav.to.name, nav.from?.name).filter(s => s.at >= at && !(s.at === 0 && along)).map(({ at, ...s }) => point(C.pointAt(route, at), s)));
