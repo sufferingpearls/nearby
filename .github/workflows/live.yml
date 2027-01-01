@@ -1,0 +1,24 @@
+name: 실시간 공사·사고
+# ITS_KEY 비밀값이 있을 때만 동작한다. 결과는 live 브랜치에 커밋 하나로 덮어쓴다(Pages 재배포 없음).
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: live
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ITS_KEY: ${{ secrets.ITS_KEY }}
+    steps:
+      - if: env.ITS_KEY != ''
+        uses: actions/checkout@v4
+      - if: env.ITS_KEY != ''
+        run: |
+          mkdir /tmp/live && node tools/live.mjs /tmp/live/events.json
+          cd /tmp/live && git init -q -b live && git add events.json
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "실시간 자료 갱신"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" live

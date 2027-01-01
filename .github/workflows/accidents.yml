@@ -1,0 +1,22 @@
+name: 사고다발지 이력
+# DATA_GO_KR_KEY 비밀값을 넣고 Actions에서 직접 실행하거나, 매달 자동으로 갱신한다.
+on:
+  schedule:
+    - cron: '23 19 2 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+    steps:
+      - if: env.DATA_GO_KR_KEY != ''
+        uses: actions/checkout@v4
+      - if: env.DATA_GO_KR_KEY != ''
+        run: |
+          node tools/build-data.mjs
+          git add data
+          git diff --cached --quiet || { git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "사고다발지 자료 갱신" && git push; }

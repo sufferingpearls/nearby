@@ -1,0 +1,196 @@
+// 경로 위의 위험과 헷갈리는 지점을 찾는 계산. 화면과 무관하며 node 테스트에서도 쓴다.
+// 항목(item): { id, kind, level(1 참고, 2 주의, 3 경고), along(출발점에서 m), lat, lon, title, text, source }
+(function (root) {
+  const C = typeof module !== 'undefined' ? require('./core.js') : root.Core;
+  const KX = lat => 111320 * Math.cos(lat * Math.PI / 180), KY = 111320;
+
+  // 점에서 경로까지 가장 가까운 곳. near(m)보다 먼 구간은 건너뛴다.
+  function nearest(route, p, near = 200) {
+    const kx = KX(p.lat), dLat = near / KY, dLon = near / kx;
+    let best = null;
+    for (let i = 1; i < route.pts.length; i++) {
+      const a = route.pts[i - 1], b = route.pts[i];
+      if (Math.min(a.lat, b.lat) - dLat > p.lat || Math.max(a.lat, b.lat) + dLat < p.lat || Math.min(a.lon, b.lon) - dLon > p.lon || Math.max(a.lon, b.lon) + dLon < p.lon) continue;
+      const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * KY, dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * KY;
+      const f = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+      const off = Math.hypot(ax + f * dx, ay + f * dy);
+      if (!best || off < best.off) best = { off, along: route.cum[i - 1] + f * (route.cum[i] - route.cum[i - 1]) };
+    }
+    return best && best.off <= near ? best : null;
+  }
+
+  // 질의 길이를 줄이기 위해 일정 간격 안에서 꺾이는 점만 남긴다(Douglas–Peucker).
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts;
+    const a = pts[0], b = pts[pts.length - 1], kx = KX(a.lat), bx = (b.lon - a.lon) * kx, by = (b.lat - a.lat) * KY, len = bx * bx + by * by;
+    let far = 0, at = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const x = (pts[i].lon - a.lon) * kx, y = (pts[i].lat - a.lat) * KY, f = len ? Math.max(0, Math.min(1, (x * bx + y * by) / len)) : 0;
+      const d = Math.hypot(x - f * bx, y - f * by);
+      if (d > far) { far = d; at = i; }
+    }
+    return far <= tol ? [a, b] : [...simplify(pts.slice(0, at + 1), tol).slice(0, -1), ...simplify(pts.slice(at), tol)];
+  }
+  function slice(route, from, to) {
+    const mid = route.pts.filter((_, i) => route.cum[i] > from && route.cum[i] < to);
+    return [C.pointAt(route, from), ...mid, C.pointAt(route, to)];
+  }
+
+  function hazardQuery(route, mode, from, to) {
+    const line = simplify(slice(route, from, to), 6).map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(',');
+    const a = r => `(around:${r},${line})`;
+    const q = [
+      `node["traffic_calming"]${a(12)}`, `node["hazard"]${a(20)}`, `way["hazard"]${a(12)}`,
+      `node["railway"~"^(level_crossing|crossing|tram_level_crossing)$"]${a(12)}`,
+      `way["highway"="construction"]${a(15)}`, `way["landuse"="construction"]${a(15)}`,
+      `way["highway"]["surface"~"^(unpaved|gravel|fine_gravel|pebblestone|dirt|earth|ground|sand|mud|grass|cobblestone|unhewn_cobblestone|sett)$"]${a(10)}`,
+      `way["highway"]["smoothness"~"^(bad|very_bad|horrible|very_horrible|impassable)$"]${a(10)}`,
+      `nwr["amenity"~"^(school|kindergarten)$"]${a(60)}`,
+    ];
+    if (mode === 'car') q.push(`node["highway"="speed_camera"]${a(15)}`, `way["highway"]["maxheight"]${a(8)}`);
+    else q.push(`way["highway"="steps"]${a(8)}`, `node["crossing"~"^(uncontrolled|unmarked|zebra)$"]${a(10)}`, `way["highway"]["tunnel"="yes"]${a(8)}`);
+    return `[out:json][timeout:25];(${q.join(';')};);out tags geom;`;
+  }
+
+  // 길(way)이 경로와 실제로 겹치는 구간. 가로지르기만 하는 길은 null.
+  function overlap(route, geom, width) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 1; i < geom.length; i++) {
+      const a = geom[i - 1], b = geom[i], n = Math.max(1, Math.ceil(C.distance(a, b) / 8));
+      for (let k = 0; k <= n; k++) {
+        const hit = nearest(route, { lat: a.lat + (b.lat - a.lat) * k / n, lon: a.lon + (b.lon - a.lon) * k / n }, width);
+        if (hit) { lo = Math.min(lo, hit.along); hi = Math.max(hi, hit.along); }
+      }
+    }
+    return hi - lo >= 20 ? { from: lo, to: hi } : null;
+  }
+
+  const len = m => m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)}m` : `${(m / 1000).toFixed(1)}km`;
+  function classify(t, mode) {
+    if (t.highway === 'construction') return ['공사', 3, '도로 공사 구간', '공사 중인 길과 가까이 지납니다. 우회로나 임시 통로가 있을 수 있습니다.'];
+    if (t.landuse === 'construction') return ['공사', 2, '공사장 옆', '공사장 옆을 지납니다. 드나드는 차량과 임시 시설물을 살피세요.'];
+    if (/crossing/.test(t.railway || '')) return ['건널목', 3, '철도 건널목', '철길을 건넙니다. 차단기와 경보를 확인하세요.'];
+    if (t.hazard) return ['위험 표지', 2, '위험 표지 구간', `위험 정보가 등록된 곳입니다(${t.hazard}).`];
+    if (t.traffic_calming) return /bump|hump|table|cushion|rumble/.test(t.traffic_calming) || t.traffic_calming === 'yes'
+      ? ['요철·노면', mode === 'car' ? 2 : 1, '과속방지턱', '바닥에 턱이 있습니다.'] : ['요철·노면', 1, '감속 시설', '길이 좁아지거나 굽는 감속 시설이 있습니다.'];
+    if (t.highway === 'steps') return ['계단·지하', 2, '계단', `계단이 있습니다${t.step_count ? `(약 ${t.step_count}단)` : ''}. 유모차나 휠체어는 다른 길이 필요합니다.`];
+    if (t.highway === 'speed_camera') return ['단속', 1, '단속 카메라', `단속 카메라가 있습니다${/^\d+$/.test(t.maxspeed || '') ? `. 제한속도 시속 ${t.maxspeed}km` : ''}.`];
+    if (t.maxheight && /^[\d.]+/.test(t.maxheight)) return parseFloat(t.maxheight) <= 3.5 ? ['시설 제한', 2, '높이 제한', `높이 제한 ${t.maxheight}m 구간입니다.`] : null;
+    if (/bad|horrible|impassable/.test(t.smoothness || '')) return ['요철·노면', 2, '거친 노면', '노면 상태가 나쁜 것으로 등록된 구간입니다.'];
+    if (t.surface && t.highway) return ['요철·노면', 2, /cobble|sett/.test(t.surface) ? '돌바닥' : '비포장 구간', /cobble|sett/.test(t.surface) ? '울퉁불퉁한 돌바닥입니다.' : '포장되지 않은 바닥입니다. 비가 오면 미끄러울 수 있습니다.'];
+    if (t.tunnel === 'yes' && t.highway) return ['계단·지하', 1, '지하·터널 통로', '지하나 터널 구간입니다. 위치 신호가 끊길 수 있습니다.'];
+    if (t.amenity) return ['어린이', 1, '학교 주변', `${t.name || '학교'} 주변입니다. 어린이를 살피세요.`];
+    if (t.crossing) return ['횡단', 1, '신호 없는 횡단보도', '신호등이 없는 횡단보도입니다. 차를 확인하고 건너세요.'];
+    return null;
+  }
+  function fromOsm(json, route, mode) {
+    const out = [];
+    for (const e of json.elements || []) {
+      const c = classify(e.tags || {}, mode);
+      if (!c) continue;
+      const geom = e.geometry || (e.members || []).flatMap(m => m.geometry || []);
+      const along = e.type !== 'node' && e.tags.highway && e.tags.highway !== 'construction' && e.tags.highway !== 'steps';
+      let at, to = null;
+      if (along) {
+        const o = overlap(route, geom.filter(Boolean), 10);
+        if (!o) continue;
+        at = o.from; to = o.to;
+      } else {
+        const pts = e.type === 'node' ? [e] : geom.filter(Boolean);
+        let best = null;
+        for (const p of pts) { const h = nearest(route, p, 70); if (h && (!best || h.off < best.off)) best = h; }
+        if (!best) continue;
+        at = best.along;
+      }
+      const p = C.pointAt(route, at);
+      out.push({ id: e.type + e.id, kind: c[0], level: c[1], title: c[2], text: to && to - at > 30 ? `${len(to - at)} 구간. ${c[3]}` : c[3], along: at, to, ...p, source: 'OpenStreetMap' });
+    }
+    return out;
+  }
+
+  const turn = (a, b) => Math.abs((a - b + 540) % 360 - 180);
+  // 갈림길 모양으로 헷갈리기 쉬운 곳을 고른다.
+  function junctions(route, mode) {
+    const out = [], close = mode === 'car' ? 150 : 30;
+    route.steps.forEach((s, i) => {
+      if (!s.fork || /depart|arrive/.test(s.type)) return;
+      const { bearings = [], entry = [], out: o } = s.fork, inn = s.fork.in, why = [];
+      const similar = bearings.filter((b, k) => k !== o && k !== inn && entry[k] && turn(b, bearings[o]) <= 50).length;
+      if (similar) why.push('비슷한 방향으로 갈라지는 길이 있습니다');
+      if (bearings.length >= 5) why.push(`길이 ${bearings.length}갈래로 만납니다`);
+      if (/roundabout|rotary/.test(s.type)) why.push('회전 교차로라 나가는 길을 세어야 합니다');
+      if (mode === 'car' && /fork|ramp|merge/.test(s.type)) why.push('차로를 미리 맞춰야 합니다');
+      if (s.modifier === 'uturn') why.push('되돌아가는 구간입니다');
+      const next = route.steps[i + 1];
+      if (next && next.type !== 'arrive' && next.at - s.at < close) why.push(`바로 ${len(next.at - s.at)} 뒤에 또 꺾습니다(${next.text})`);
+      if (why.length) out.push({ id: 'j' + i, kind: '헷갈리는 길', level: 2, title: s.road ? `${s.road} 갈림길` : '헷갈리기 쉬운 갈림길', text: `${s.text}. ${why.join('. ')}.`, say: why.join('. ') + '.', along: s.at, ...C.pointAt(route, s.at), source: '경로 모양 분석' });
+    });
+    return out;
+  }
+
+  // 사고다발지 자료는 0.5도 칸으로 나뉜 파일이다. 경로가 지나는 칸만 받는다.
+  const cellOf = (lat, lon) => `${Math.floor(lat * 2)}_${Math.floor(lon * 2)}`;
+  function cells(route) {
+    const s = new Set();
+    for (const p of route.pts) for (const d of [-.0015, .0015]) { s.add(cellOf(p.lat + d, p.lon)); s.add(cellOf(p.lat, p.lon + d)); }
+    return [...s];
+  }
+  // 행: [위도, 경도, 유형, 연도, 지점명, 사고, 사상자, 사망, 중상]. 가까운 지점은 묶어 여러 해의 이력으로 보여 준다.
+  function accidents(rows, route) {
+    const hit = [], groups = [];
+    for (const r of rows) { const n = nearest(route, { lat: r[0], lon: r[1] }, 100); if (n) hit.push({ r, along: n.along }); }
+    hit.sort((a, b) => a.along - b.along);
+    for (const h of hit) {
+      const g = groups.find(g => C.distance({ lat: g.rows[0][0], lon: g.rows[0][1] }, { lat: h.r[0], lon: h.r[1] }) < 120);
+      if (g) g.rows.push(h.r); else groups.push({ along: h.along, rows: [h.r] });
+    }
+    const sum = (a, i) => a.reduce((t, r) => t + (r[i] || 0), 0), uniq = a => [...new Set(a)];
+    return groups.map(g => {
+      const years = uniq(g.rows.map(r => r[3])).sort(), dead = sum(g.rows, 7), types = uniq(g.rows.map(r => r[2]));
+      return { id: 'a' + g.rows[0].slice(0, 2), kind: '사고다발지', level: dead ? 3 : 2, title: `사고다발지: ${g.rows[0][4]}`, along: g.along, ...C.pointAt(route, g.along), rows: g.rows,
+        text: `${years.length > 1 ? `${years[0]}~${years[years.length - 1]}년` : years[0] + '년'} ${types.join(', ')} 사고다발지로 집계된 곳입니다. 사고 ${sum(g.rows, 5)}건, 사상자 ${sum(g.rows, 6)}명${dead ? `, 사망 ${dead}명` : ''}(유형별 합산).`, source: '한국도로교통공단' };
+    });
+  }
+  function history(items) {
+    const by = (rows, i) => { const m = new Map(); for (const r of rows) m.set(r[i], (m.get(r[i]) || 0) + r[5]); return [...m]; };
+    const rows = items.filter(i => i.rows).flatMap(i => i.rows);
+    return { years: by(rows, 3).sort((a, b) => a[0] - b[0]), types: by(rows, 2).sort((a, b) => b[1] - a[1]) };
+  }
+
+  function events(list, route) {
+    return list.map((e, i) => {
+      const n = nearest(route, e, 60);
+      return n && { id: 'e' + i, kind: '실시간 돌발', level: /사고|공사|통제|재난/.test(e.type) ? 3 : 2, title: `실시간 ${e.type}`, text: [e.road, e.message].filter(Boolean).join(': ') || '돌발 상황이 등록되어 있습니다.', along: n.along, ...C.pointAt(route, n.along), source: '국가교통정보센터' };
+    }).filter(Boolean);
+  }
+
+  function weather(c) {
+    const w = [], t = c.temperature_2m, wet = c.precipitation > 0 || c.snowfall > 0;
+    if (c.snowfall > 0) w.push('눈이 와 바닥이 미끄럽습니다');
+    else if (wet && t <= 2) w.push('비가 얼어 결빙될 수 있습니다');
+    else if (wet) w.push('비가 와 미끄럽고 시야가 나쁩니다');
+    else if (t <= -3) w.push('기온이 낮아 그늘과 다리 위에 살얼음이 남아 있을 수 있습니다');
+    if ([45, 48].includes(c.weather_code) || (c.visibility != null && c.visibility < 1000)) w.push('안개로 시야가 짧습니다');
+    if (c.wind_gusts_10m >= 50) w.push(`돌풍이 시속 ${Math.round(c.wind_gusts_10m)}km로 강합니다`);
+    if (t >= 33) w.push('폭염이니 그늘에서 쉬어 가세요');
+    if (c.is_day === 0) w.push('어두운 시간이라 밝은 길과 주변 차량을 살피세요');
+    return w;
+  }
+
+  // 같은 종류가 가까이 붙어 있으면 하나로 묶는다.
+  function merge(items) {
+    const out = [];
+    for (const i of [...items].sort((a, b) => a.along - b.along || b.level - a.level)) {
+      const same = out.find(o => o.title === i.title && i.along - o.last < 60);
+      if (same) { same.count++; same.last = i.along; } else out.push({ ...i, count: 1, last: i.along });
+    }
+    return out;
+  }
+  // 브리핑에서 먼저 볼 지점: 위험한 순으로 고른 뒤 지나는 순서로 보여 준다.
+  const key = (items, n = 8) => [...items].sort((a, b) => b.level - a.level || a.along - b.along).slice(0, n).sort((a, b) => a.along - b.along);
+  const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
+  const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
+
+  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, junctions, cellOf, cells, accidents, history, events, weather, merge, key, ahead, counts, len };
+  if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
+})(this);

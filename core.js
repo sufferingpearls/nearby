@@ -171,7 +171,8 @@
     if (m.type === 'arrive') return '목적지에 도착합니다';
     if (m.type === 'depart') return `${road}출발하세요`;
     if (/roundabout|rotary/.test(m.type)) return `회전 교차로를 지나 ${road}가세요`;
-    return `${SIDE[m.modifier] || '계속'} ${road}가세요`;
+    const side = SIDE[m.modifier] || '계속';
+    return s.name ? `${side.replace(/ ?방향으로$|으로$/, '')}, ${s.name} 방향으로 가세요` : `${side} 가세요`;
   }
   // OSRM 응답을 안내에 쓸 형태로: 좌표, 누적 거리, 단계별 시작 지점(출발점에서의 거리)
   function toRoute(json) {
@@ -179,10 +180,10 @@
     if (json.code !== 'Ok' || !r || r.geometry.coordinates.length < 2) throw new Error('경로 없음');
     const pts = r.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })), cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distance(pts[i - 1], pts[i]));
-    const total = cum[cum.length - 1], steps = [];
+    const total = cum[cum.length - 1], steps = [], duration = r.duration || total / 1.1;
     let at = 0;
-    for (const s of r.legs[0].steps) { steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s) }); at += s.distance; }
-    return { pts, cum, total, steps };
+    for (const s of r.legs[0].steps) { steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s), type: s.maneuver.type, modifier: s.maneuver.modifier, road: s.name || '', fork: s.intersections?.[0] }); at += s.distance; }
+    return { pts, cum, total, steps, duration };
   }
   function pointAt(route, d) {
     const { pts, cum, total } = route, x = Math.max(0, Math.min(d, total));
@@ -221,10 +222,14 @@
   const ORDER = [/1번|일번|첫/, /2번|이번 거|두\s?번째/, /3번|삼번|세\s?번째/, /4번|사번|네\s?번째/, /5번|오번|다섯/, /6번|육번|여섯/];
   const CAR = /카플레이(로|에서|에)?|자동차로?|운전해서|운전|차로(?=\s|$)/;
   function command(text) {
-    if (CAR.test(text)) return { ...command(text.replace(CAR, ' ') + ' 가자'), car: true };
+    if (CAR.test(text)) return { ...command(text.replace(CAR, ' ') + ' 가자'), car: true, carplay: /카플레이/.test(text) };
     const t = text.trim().replace(/[.?!]/g, '');
     const go = /안내|가자|가고|데려|길\s?찾/.test(t);
     if (/그만|멈춰|정지|종료|중지|안내\s?끝/.test(t)) return { type: 'stop' };
+    const trip = t.match(/^(.+?)(?:에서|부터|(?<=여기)서)\s*(.+?)(?:까지|으로)(?:\s|$)/);
+    if (trip && !/근처|주변|관심사/.test(trip[1])) return { type: 'trip', from: /^(여기|내 위치|현재 위치|지금)/.test(trip[1]) ? '' : trip[1].trim(), to: trip[2].trim(), brief: /브리핑|살펴|미리|위험/.test(t) };
+    if (/브리핑/.test(t)) return { type: 'brief' };
+    if (/위험|주의|조심|앞에\s?(뭐|무엇)/.test(t)) return { type: 'ahead' };
     if (/미리/.test(t)) return { type: 'preview' };
     if (/관심사/.test(t)) {
       const name = t.replace(/내|관심사|에서|에|으로|로|추가|등록|삭제|제거|빼|넣어|해|줘|를|을/g, ' ').trim();

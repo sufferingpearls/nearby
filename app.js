@@ -1,7 +1,7 @@
 {
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  const OVERPASS = ['https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter'];
   const NOMINATIM = 'https://nominatim.openstreetmap.org/reverse';
-  const ROUTER = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/';
+  const ROUTER = { walk: 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/', car: 'https://routing.openstreetmap.de/routed-car/route/v1/driving/' };
   const MOVE_M = 80; // 이만큼 걸어야 주변 정보를 다시 부른다
   const $ = id => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -89,23 +89,32 @@
       const go = () => fetch(url, { ...opt, signal: c.signal });
       // 연결이 잠깐 끊긴 경우(TypeError)만 한 번 더 시도한다.
       const r = await go().catch(async e => { if (!(e instanceof TypeError)) throw e; await new Promise(f => setTimeout(f, 1200)); return go(); });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) {
+        // 공용 서버가 붐비면(429) 잠시 쉬었다가 한 번 더 요청한다.
+        if (r.status === 429 && !opt?.again) { await new Promise(f => setTimeout(f, 3000)); if (!c.signal.aborted) return await getJSON(url, { ...opt, again: true }, ms, signal); }
+        throw new Error('HTTP ' + r.status);
+      }
       return await r.json();
     } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
   }
   async function loadPlaces(p, r, signal) {
     const key = [p.lat.toFixed(4), p.lon.toFixed(4), r].join();
     if (cache.has(key)) return cache.get(key);
+    const list = Core.parse(await overpass(Core.query(p, r), signal, 12000));
+    cache.set(key, list);
+    return list;
+  }
+  // 공용 서버라 붐비면 504가 난다. 서버를 바꾸고 간격을 늘려 가며 네 번까지 시도한다.
+  async function overpass(data, signal, ms = 25000) {
     let err;
-    for (const url of OVERPASS) {
+    for (const [url, wait] of [[OVERPASS[0], 0], [OVERPASS[1], 0], [OVERPASS[0], 3000], [OVERPASS[0], 6000]]) {
+      if (wait) await new Promise(f => setTimeout(f, wait));
       if (signal.aborted) break;
       try {
-        const j = await getJSON(url, { method: 'POST', body: new URLSearchParams({ data: Core.query(p, r) }) }, 12000, signal);
+        const j = await getJSON(url, { method: 'POST', body: new URLSearchParams({ data }) }, ms, signal);
         // 서버가 시간 초과여도 200과 빈 결과를 줄 수 있다. '주변에 없음'으로 오해하지 않게 오류로 본다.
         if (/error|timed out/i.test(j.remark || '')) throw new Error(j.remark);
-        const list = Core.parse(j);
-        cache.set(key, list);
-        return list;
+        return j;
       } catch (e) { err = e; }
     }
     throw err || new Error('aborted');
@@ -211,7 +220,9 @@
   function onPosition(pos) {
     const first = !me;
     waiting.splice(0).forEach(f => setTimeout(f));
-    me = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
+    const last = me, t = Date.now();
+    me = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy, t };
+    me.speed = pos.coords.speed ?? (last && t > last.t ? Math.min(40, Core.distance(last, me) / ((t - last.t) / 1000)) : 0);
     if (map) { if (meDot) meDot.setLngLat([me.lon, me.lat]); else meDot = pin(me, el('div', { className: 'me' })); }
     if (nav) { drawAreas(); return navMove(); }
     if (first) {
@@ -244,13 +255,14 @@
     map.getSource('route').setData(nav?.route ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: nav.route.pts.map(p => [p.lon, p.lat]) } } : EMPTY);
     if (map.getLayer('solid')) map.setPaintProperty('solid', 'fill-extrusion-opacity', nav?.route ? .6 : .9); // 건물에 길이 가리지 않게
   }
-  async function getRoute(from, to, signal) {
+  async function getRoute(from, to, mode, signal) {
     const at = p => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`;
-    return Core.toRoute(await getJSON(`${ROUTER}${at(from)};${at(to)}?overview=full&geometries=geojson&steps=true`, {}, 15000, signal));
+    return Core.toRoute(await getJSON(`${ROUTER[mode]}${at(from)};${at(to)}?overview=full&geometries=geojson&steps=true`, {}, 15000, signal));
   }
-  async function startNav(to) {
+  // live가 false면 살펴보기만 하고, '안내 시작'을 누르면 현재 위치를 따라간다.
+  async function startNav(to, { mode = 'walk', from = null, live = true } = {}) {
     stopNav();
-    const mine = nav = { to, route: null, ctrl: new AbortController(), along: 0, spoken: -1, off: 0, follow: true, rerouted: 0 };
+    const mine = nav = { to, mode, live, route: null, ctrl: new AbortController(), along: 0, spoken: -1, off: 0, follow: true, rerouted: 0 };
     $('kakao').href = Core.carLinks(to).kakao;
     $('guide').hidden = false;
     $('guideStep').textContent = `${to.name} 길을 찾는 중…`;
@@ -258,26 +270,32 @@
     $('preview').hidden = $('follow').hidden = true;
     document.querySelector('main').scrollTop = 0;
     tell(`${to.name} 길을 찾습니다.`);
-    if (!me) { const got = new Promise(r => waiting.push(r)); locate(); await got; }
+    if (!me && !from) { const got = new Promise(r => waiting.push(r)); locate(); await got; }
     if (nav !== mine) return;
     try {
-      mine.route = await getRoute(me, to, mine.ctrl.signal);
+      mine.route = await getRoute(from || me, to, mode, mine.ctrl.signal);
     } catch {
       if (nav !== mine) return;
-      $('guideStep').textContent = '도보 경로를 가져오지 못했습니다.';
-      $('guideLeft').textContent = `${to.name}: 직선으로 ${Core.away(me, to)}`;
-      return tell('도보 경로를 가져오지 못했습니다. 카카오맵으로 열어 보세요.');
+      $('guideStep').textContent = '경로를 가져오지 못했습니다.';
+      $('guideLeft').textContent = `${to.name}: 직선으로 ${Core.away(from || me, to)}`;
+      return tell('경로를 가져오지 못했습니다. 카카오맵으로 열어 보세요.');
     }
     if (nav !== mine) return;
     $('preview').hidden = $('follow').hidden = !map;
     if (flat) setDim(false);
     drawRoute();
-    tell(`${to.name}까지 걸어서 ${meters(mine.route.total)}, 약 ${Math.max(1, Math.round(mine.route.total / 67))}분입니다. ${mine.route.steps[0].text}.`);
+    $('go').hidden = live;
+    Trip.load(mine);
+    tell(`${to.name}까지 ${mode === 'car' ? '차로' : '걸어서'} ${meters(mine.route.total)}, 약 ${Math.max(1, Math.round(mine.route.duration / 60))}분입니다. ${live ? mine.route.steps[0].text + '.' : '출발 전 브리핑을 들어 보세요.'}`);
     navigator.wakeLock?.request('screen').then(w => { if (nav === mine) wake = w; else w.release(); }, () => {});
-    navMove();
+    if (live) return navMove();
+    mine.follow = false;
+    showStep(0);
+    if (map) { const b = new maplibregl.LngLatBounds(); mine.route.pts.forEach(p => b.extend([p.lon, p.lat])); map.fitBounds(b, { padding: 50, pitch: 40 }); }
   }
   function stopNav() {
     stopPreview();
+    Trip.clear();
     nav?.ctrl.abort();
     wake?.release(); wake = null;
     nav = null;
@@ -287,24 +305,26 @@
   function showStep(at) {
     const { route } = nav, i = Math.max(1, route.steps.findIndex((s, i) => i > 0 && s.at > at + 5)), s = route.steps[i];
     $('guideStep').textContent = `${meters(Math.max(0, s.at - at))} 앞, ${s.text}`;
-    $('guideLeft').textContent = `${nav.to.name}까지 ${meters(route.total - at)}, 약 ${Math.max(1, Math.round((route.total - at) / 67))}분`;
+    $('guideLeft').textContent = `${nav.to.name}까지 ${meters(route.total - at)}, 약 ${Math.max(1, Math.round((route.total - at) / route.total * route.duration / 60))}분`;
   }
-  const camera = (p, at, extra) => ({ center: [p.lon, p.lat], zoom: 17.8, pitch: 62, bearing: Core.bearing(Core.pointAt(nav.route, Math.min(at, nav.route.total - 1)), Core.pointAt(nav.route, at + 25)), ...extra });
+  const camera = (p, at, extra) => ({ center: [p.lon, p.lat], zoom: nav.mode === 'car' ? 16.8 : 17.8, pitch: 62, bearing: Core.bearing(Core.pointAt(nav.route, Math.min(at, nav.route.total - 1)), Core.pointAt(nav.route, at + 25)), ...extra });
   function navMove() {
-    if (!nav?.route || !me) return;
+    if (!nav?.route || !nav.live || !me) return;
     const { route } = nav, pr = Core.progress(route, me, nav.along);
     // GPS 오차보다 확실히 벗어난 상태가 이어질 때만 다시 찾는다.
     if (pr.off > 40 + Math.min(me.acc, 60)) nav.off++; else { nav.off = 0; nav.along = pr.along; }
     if (nav.off >= 3 && Date.now() - nav.rerouted > 20000) return reroute();
     if (nav.off) { if (nav.follow && !flight) map?.easeTo({ center: [me.lon, me.lat] }); return; }
-    if (pr.left < 20) {
+    if (pr.left < (nav.mode === 'car' ? 40 : 20)) {
       const name = nav.to.name;
       stopNav();
       return tell(`${name} 근처에 도착했습니다.`);
     }
     if (!flight) showStep(pr.along);
+    const lead = nav.mode === 'car' ? Math.max(120, Math.min(400, me.speed * 10)) : 40;
     const s = route.steps[pr.next];
-    if (s.at - pr.along < 40 && nav.spoken !== pr.next) { nav.spoken = pr.next; if (pr.next < route.steps.length - 1) tell(`${meters(s.at - pr.along)} 앞에서 ${s.text}.`, true); }
+    if (s.at - pr.along < lead && nav.spoken !== pr.next) { nav.spoken = pr.next; if (pr.next < route.steps.length - 1) tell(`${meters(s.at - pr.along)} 앞에서 ${s.text}.`, true); }
+    Trip.move(pr.along, me.speed);
     if (nav.follow && !flight) map?.easeTo(camera(me, pr.along, { duration: 900 }));
   }
   async function reroute() {
@@ -312,10 +332,11 @@
     mine.rerouted = Date.now();
     tell('경로를 벗어나 다시 찾습니다.');
     try {
-      const route = await getRoute(me, mine.to, mine.ctrl.signal);
+      const route = await getRoute(me, mine.to, mine.mode, mine.ctrl.signal);
       if (nav !== mine) return;
       Object.assign(mine, { route, along: 0, off: 0, spoken: -1 });
       drawRoute();
+      Trip.load(mine);
       navMove();
     } catch { if (nav === mine) tell('새 경로를 가져오지 못했습니다. 빨간 선을 보고 돌아가 주세요.'); }
   }
@@ -330,6 +351,7 @@
       nav.route.pts.forEach(p => b.extend([p.lon, p.lat]));
       return map.fitBounds(b, { padding: 50, pitch: 45, animate: false });
     }
+    Trip.stopTour();
     map.stop();
     $('preview').textContent = '미리 보기 멈춤';
     const { route } = nav, ms = Math.min(40000, Math.max(6000, route.total / 30 * 1000));
@@ -344,8 +366,52 @@
     };
     flight = requestAnimationFrame(frame);
   }
+  // 말이 끝나면 풀리는 약속. 소리가 꺼져 있으면 읽을 시간만큼 기다린다.
+  const speech = text => new Promise(done => {
+    $('reply').textContent = text; $('reply').hidden = false;
+    if (!sound || !window.speechSynthesis) return setTimeout(done, Math.max(3500, text.length * 90));
+    speechSynthesis.cancel();
+    const u = Object.assign(new SpeechSynthesisUtterance(text), { lang: 'ko-KR', onend: done, onerror: done });
+    speechSynthesis.speak(u);
+    setTimeout(done, 4000 + text.length * 220);
+  });
+  const Trip = TripUI({ $, el, map, tell, speech, getJSON, overpass, meters });
+  async function goLive() {
+    if (!nav?.route || nav.live) return;
+    const mine = nav;
+    Trip.stopTour();
+    tell('현재 위치에서 안내를 시작합니다.');
+    if (!me) { const got = new Promise(r => waiting.push(r)); locate(); await got; }
+    if (nav !== mine) return;
+    // 살펴본 출발지와 떨어져 있으면 지금 위치에서 길을 다시 찾는다.
+    if (Core.progress(mine.route, me).off > 60) return startNav(mine.to, { mode: mine.mode });
+    Object.assign(mine, { live: true, follow: true });
+    $('go').hidden = true;
+    navMove();
+  }
+  $('go').onclick = goLive;
+  async function geocode(text) {
+    const b = map?.getBounds(), q = new URLSearchParams({ format: 'jsonv2', q: text, countrycodes: 'kr', limit: 1, 'accept-language': 'ko', ...(b && { viewbox: [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join() }) });
+    const [r] = await getJSON('https://nominatim.openstreetmap.org/search?' + q, {}, 10000, new AbortController().signal);
+    return r ? { name: r.name || text, lat: +r.lat, lon: +r.lon, full: r.display_name } : null;
+  }
+  async function plan(fromText, toText, mode) {
+    $('tripFrom').value = fromText; $('tripTo').value = toText;
+    const note = t => { $('tripFound').textContent = t; $('tripFound').hidden = !t; };
+    note('장소를 찾는 중…');
+    try {
+      const from = fromText ? await geocode(fromText) : null;
+      if (fromText) await new Promise(r => setTimeout(r, 1100)); // 주소 서버는 1초에 한 번만
+      const to = await geocode(toText), lost = fromText && !from ? fromText : !to && toText;
+      if (lost) { note(''); tell(`‘${lost}’ 위치를 찾지 못했습니다. 지역 이름이나 주소를 함께 넣어 보세요.`); return false; }
+      note(`출발: ${from?.full || '내 위치'} / 도착: ${to.full}`);
+      await startNav(to, { mode, from, live: false });
+      return !!nav?.route;
+    } catch { note(''); tell('장소 검색 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.'); return false; }
+  }
+  $('tripForm').onsubmit = e => { e.preventDefault(); plan($('tripFrom').value.trim(), $('tripTo').value.trim(), new FormData(e.target).get('mode')); };
   $('preview').onclick = preview;
-  $('follow').onclick = () => { if (nav) { stopPreview(); nav.follow = true; navMove(); } };
+  $('follow').onclick = () => { if (nav && !nav.live) return goLive(); if (nav) { Trip.stopTour(); stopPreview(); nav.follow = true; navMove(); } };
   $('stop').onclick = () => { stopNav(); tell('안내를 마쳤습니다.'); };
   $('sound').onclick = () => { sound = !sound; $('sound').ariaPressed = String(sound); $('sound').textContent = sound ? '소리 켬' : '소리 끔'; if (!sound) window.speechSynthesis?.cancel(); };
 
@@ -359,13 +425,17 @@
     const c = Core.command(text), center = map?.getCenter();
     const from = me || sel || (center ? { lat: center.lat, lon: center.lng } : { lat: 37.5663, lon: 126.9779 });
     const places = [...data, ...tilePlaces()];
-    const ride = c.car ? drive : startNav;
+    const ride = c.carplay ? drive : p => startNav(p, { mode: c.car ? 'car' : 'walk' });
     const offer = (p, go) => {
       if (go) return ride(p);
       select({ lat: p.lat, lon: p.lon, place: p });
       tell(`${p.name}, ${Core.away(from, p)}에 있습니다. 가려면 안내 시작이라고 말하세요.`);
     };
     if (c.type === 'stop') { const was = nav; stopNav(); return tell(was ? '안내를 마쳤습니다.' : '진행 중인 안내가 없습니다.'); }
+    if (c.type === 'trip') return plan(c.from, c.to, c.car ? 'car' : 'walk').then(ok => { if (ok && c.brief) Trip.brief(); });
+    if (c.type === 'brief') return nav?.route ? Trip.brief() : tell('먼저 어디에서 어디까지 가는지 말해 주세요.');
+    if (c.type === 'ahead') return tell(nav?.route ? Trip.aheadText(nav.along) : '먼저 갈 곳을 말해 주세요.');
+    if (c.type === 'go' && nav && !nav.live) return goLive();
     if (c.type === 'preview') return nav?.route ? flight || preview() : tell('먼저 갈 곳을 말해 주세요.');
     if (c.type === 'dim') { setDim(c.flat); return tell(c.flat ? '평면 지도로 바꿨습니다.' : '3D 지도로 바꿨습니다.'); }
     if (c.type === 'like') {

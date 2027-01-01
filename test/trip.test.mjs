@@ -1,0 +1,53 @@
+import assert from 'node:assert';
+import { createRequire } from 'node:module';
+import { parseCSV, compact } from '../tools/build-data.mjs';
+import { convert } from '../tools/live.mjs';
+const require = createRequire(import.meta.url), T = require('../trip-core.js'), C = require('../core.js');
+const o = { lat: 37.5, lon: 127 }, at = (x, y) => ({ lat: o.lat + y / 111320, lon: o.lon + x / (111320 * Math.cos(o.lat * Math.PI / 180)) });
+const ll = (x, y) => { const p = at(x, y); return [p.lon, p.lat]; };
+// 북쪽 500m, 동쪽 300m
+const route = C.toRoute({ code: 'Ok', routes: [{ duration: 600, geometry: { coordinates: [ll(0, 0), ll(0, 500), ll(300, 500)] }, legs: [{ steps: [
+  { distance: 500, name: 'A길', maneuver: { type: 'depart' } },
+  { distance: 20, name: 'B길', maneuver: { type: 'turn', modifier: 'right' }, intersections: [{ bearings: [0, 60, 90, 180, 270], entry: [true, true, true, false, true], in: 3, out: 2 }] },
+  { distance: 280, name: '', maneuver: { type: 'turn', modifier: 'left' }, intersections: [{ bearings: [0, 90, 270], entry: [true, true, false], in: 2, out: 1 }] },
+  { distance: 0, name: '', maneuver: { type: 'arrive' } }] }] }] });
+const j = T.junctions(route, 'walk');
+assert.equal(j.length, 1);
+assert(/비슷한 방향/.test(j[0].text) && /5갈래/.test(j[0].text) && /20m 뒤/.test(j[0].text), j[0].text);
+const node = (id, x, y, tags) => ({ type: 'node', id, ...at(x, y), tags }), way = (id, pts, tags) => ({ type: 'way', id, geometry: pts.map(p => at(...p)), tags });
+const osm = T.fromOsm({ elements: [
+  node(1, 3, 200, { traffic_calming: 'bump' }), node(2, 100, 200, { traffic_calming: 'bump' }),
+  way(3, [[0, 50], [0, 150]], { highway: 'footway', surface: 'gravel' }),           // 경로와 겹침
+  way(4, [[-50, 300], [50, 300]], { highway: 'residential', surface: 'gravel' }),    // 가로지르기만 함
+  way(5, [[10, 400], [60, 400]], { highway: 'construction' }), way(6, [[0, 420], [3, 440]], { highway: 'steps' }),
+] }, route, 'walk');
+assert.deepEqual(osm.map(i => i.id).sort(), ['node1', 'way3', 'way5', 'way6']);
+assert(Math.abs(osm.find(i => i.id === 'way3').along - 50) < 12 && /100m 구간|110m 구간|120m 구간/.test(osm.find(i => i.id === 'way3').text));
+assert(T.hazardQuery(route, 'car', 0, 800).includes('speed_camera') && !T.hazardQuery(route, 'walk', 0, 800).includes('speed_camera'));
+// 사고다발지: 2개 연도를 한 지점 이력으로, 먼 곳은 제외
+const p = at(20, 250), q = at(900, 250);
+const acc = T.accidents([[p.lat, p.lon, '보행어린이', 2023, '가', 3, 4, 0, 1], [p.lat, p.lon, '자전거', 2024, '가', 5, 5, 1, 2], [q.lat, q.lon, '자전거', 2024, '나', 9, 9, 0, 0]], route);
+assert.equal(acc.length, 1);
+assert(/2023~2024년/.test(acc[0].text) && /사고 8건, 사상자 9명, 사망 1명/.test(acc[0].text) && acc[0].level === 3);
+assert.deepEqual(T.history(acc).years, [[2023, 3], [2024, 5]]);
+assert(T.cells(route).includes(T.cellOf(37.5, 127)));
+// 묶기, 순서, 접근 경고
+const m = T.merge([...osm, { ...osm[0], id: 'x', along: osm[0].along + 30 }]);
+assert.equal(m.find(i => i.id === 'node1').count, 2);
+assert(T.ahead(m, 210, 30).some(i => i.id === 'node1')); assert(!T.ahead(m, 300).some(i => i.id === 'node1'));
+assert.equal(T.key(m, 1)[0].title, '도로 공사 구간');
+assert.deepEqual(T.weather({ temperature_2m: 0, precipitation: 1, snowfall: 0, weather_code: 61, visibility: 9000, wind_gusts_10m: 5, is_day: 1 }), ['비가 얼어 결빙될 수 있습니다']);
+const e = T.events(convert({ header: { resultCode: 0 }, body: { items: [{ coordX: String(at(10, 100).lon), coordY: String(at(10, 100).lat), eventType: '공사', roadName: 'A길', message: '1차로 통제' }, { coordX: '128', coordY: '36' }] } }), route);
+assert.equal(e.length, 1); assert(e[0].level === 3 && e[0].text === 'A길: 1차로 통제');
+assert.throws(() => convert({ header: { resultCode: 11 } })); assert.throws(() => convert({}));
+const csv = '\uFEFF사고지역관리번호,사고연도,사고유형구분,위치코드,사고다발지역시도시군구,사고지역위치명,사고건수,사상자수,사망자수,중상자수,경상자수,부상신고자수,위도,경도,폴리곤\r\n1,2024,보행어린이,5,전북 정읍시1,"전북특별자치도 정읍시 상동(한솔초등학교 부근)",3,3,0,0,3,0,35.560543,126.873488,"{ a: [1,2] }"\r\n2,2024,자전거,5,x,y,3,3,0,0,3,0,,,""\r\n';
+const built = compact(parseCSV(csv));
+assert.deepEqual(built.cells['71_253'], [[35.56054, 126.87349, '보행어린이', 2024, '한솔초등학교 부근', 3, 3, 0, 0]]);
+assert.equal(built.meta.skipped, 1);
+// 말로 하는 명령
+const c = C.command('서울역에서 덕수궁까지 차로 브리핑해 줘');
+assert.deepEqual([c.type, c.from, c.to, c.car, c.carplay, c.brief], ['trip', '서울역', '덕수궁', true, false, true]);
+assert.deepEqual([C.command('여기서부터 서울역까지').type, C.command('여기서부터 서울역까지').from], ['trip', '']);
+assert.deepEqual([C.command('여기서 덕수궁까지 브리핑해 줘').type, C.command('여기서 덕수궁까지').from], ['trip', '']);
+assert.equal(C.command('앞에 위험한 곳 있어').type, 'ahead'); assert.equal(C.command('브리핑 시작').type, 'brief');
+console.log('ok');
