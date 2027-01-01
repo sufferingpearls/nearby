@@ -358,7 +358,23 @@
     document.querySelector('main').scrollTop = 0;
     label();
   }
+  // 지금 지나는 동네. 공용 주소 서버라 꽤 움직였을 때만 드물게 묻고, 오래된 이름은 숨긴다.
+  let town = null, townAsk = 0;
+  async function findTown() {
+    if (!nav?.live || !me) return;
+    const moved = town ? Core.distance(town, me) : Infinity, fast = (me.speed || 0) > 17;
+    if (moved > (fast ? 3000 : 1200)) showTown('');
+    if (moved < (fast ? 1500 : 500) || Date.now() < townAsk) return;
+    townAsk = Date.now() + 20000;
+    const at = { lat: me.lat, lon: me.lon };
+    try {
+      const j = await getJSON(`${NOMINATIM}?format=jsonv2&zoom=16&accept-language=ko&lat=${at.lat.toFixed(4)}&lon=${at.lon.toFixed(4)}`, {}, 10000, new AbortController().signal);
+      town = at; showTown(Core.townOf(j.address));
+    } catch { townAsk = Date.now() + 60000; }
+  }
+  const showTown = name => { if ($('town').textContent !== name) $('town').textContent = name; const hide = !name || !nav?.live || opened(); if ($('town').hidden !== hide) $('town').hidden = hide; }; // 달라질 때만 바꾼다(판을 감시하는 label과 서로 부르지 않게)
   function label() {
+    showTown($('town').textContent);
     const n = $('briefList').querySelectorAll('details').length, wait = !$('status').hidden && $('status').textContent;
     const text = opened() ? '지도 보기' : nav ? (nav.live ? (nav.route && Core.roadAt(nav.route, nav.along)) || '남은 길 자세히' : n ? `주의할 곳 ${n}곳 보기` : '경로 자세히 보기')
       : document.body.dataset.tab === 'near' && !$('retry').hidden ? '주변 정보를 받지 못했습니다. 눌러서 다시 받기'
@@ -382,6 +398,7 @@
     $('go').hidden = name !== 'plan';
     $('follow').hidden = name !== 'live' || !map;
     $('stop').hidden = name !== 'live';
+    if (name !== 'live') { town = null; $('town').textContent = ''; }
     $('go').textContent = name === 'plan' && nav?.along > 50 ? '이어서 안내' : '안내 시작';
     $('swap').hidden = name !== 'plan';
     $('again').hidden = !name;
@@ -539,6 +556,7 @@
     }
     if (!flight) showStep(pr.along);
     label();
+    findTown();
     const lead = nav.mode === 'car' ? Math.max(120, Math.min(400, me.speed * 10)) * (mine.beginner ? 1.6 : 1) : 40;
     const s = route.steps[pr.next];
     if (s.at - pr.along < lead && nav.spoken !== pr.next) { nav.spoken = pr.next; if (pr.next < route.steps.length - 1) tell(`${meters(s.at - pr.along)} 앞에서 ${s.say}`, true); }

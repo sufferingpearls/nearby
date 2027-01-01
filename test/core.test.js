@@ -109,4 +109,10 @@ assert.equal(C.command('안성휴게소까지 가자').type, 'find');
   const C = require('../core.js'), r = { roads: [{ at: 0, name: '청파로' }, { at: 1000, name: '' }, { at: 1100, name: '한강대로' }] };
   assert.deepEqual([0, 999, 1050, 1100, 9999].map(d => C.roadAt(r, d)), ['청파로', '청파로', '', '한강대로', '한강대로']);
 }
+{ // 지나는 동네
+  const C = require('../core.js');
+  assert.equal(C.townOf({ quarter: '한강로1가', suburb: '한강로동', borough: '용산구', city: '서울특별시' }), '용산구 한강로동');
+  assert.equal(C.townOf({ village: '문주리', city: '충주시', province: '충청북도' }), '충주시 문주리');
+  assert.equal(C.townOf(undefined), ''); assert.equal(C.townOf({ city: '세종특별자치시' }), '세종특별자치시');
+}
 console.log('ok');

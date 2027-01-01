@@ -209,6 +209,12 @@
   }
   // 경로의 그 지점이 속한 도로 이름. 이름이 등록되지 않은 길이면 빈 글자.
   const roadAt = (route, d) => { let name = ''; for (const r of route.roads || []) { if (r.at > d) break; name = r.name; } return name; };
+  // 주소에서 '용산구 한강로동', '충주시 문주리'처럼 지금 지나는 동네만 뽑는다.
+  function townOf(a) {
+    if (!a) return '';
+    const big = a.borough || a.city_district || a.county || a.city || '', small = a.suburb || a.town || a.village || a.quarter || '';
+    return [...new Set([big, small])].filter(Boolean).join(' ');
+  }
   function pointAt(route, d) {
     const { pts, cum, total } = route, x = Math.max(0, Math.min(d, total));
     let i = 1;
@@ -369,6 +375,6 @@
     const to = p(q.get('to')), from = p(q.get('from'));
     return to && !(q.has('from') && !from) ? { to, from, mode: q.get('by') === 'walk' ? 'walk' : 'car' } : null;
   }
-  const api = { roadAt, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);
