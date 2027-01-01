@@ -69,4 +69,17 @@ const hr = (snow, t) => ({ hourly: { time: [0, 3600, 7200], temperature_2m: [5, 
 const ws = T.atPassing([{ along: 0, after: 0 }, { along: 100, after: 3500 }, { along: 200, after: 7000 }], [hr(1, 0), hr(1, -1), hr(1, -2)], 0), wi = T.weatherItems(ws, route);
 assert.equal(ws[1].w.temperature_2m, -1); assert.equal(wi.length, 1); assert.equal(wi[0].title, '눈 예보 구간'); assert.equal(wi[0].level, 2);
 assert.equal(T.forecastPoints({ ...route, total: 400000 }).length, 12);
+// 제한속도: 나란히 겹친 길만, 가로지르는 길과 옆길은 무시, 값이 엇갈리면 모름
+{
+  const way = (tags, ...g) => ({ type: 'way', tags: { highway: 'primary', ...tags }, geometry: g.map(([x, y]) => at(x, y)) });
+  const L = (...w) => T.limits({ elements: w }, route, 0, 200);
+  assert.deepEqual(L(way({ maxspeed: '50' }, [0, 0], [0, 100]), way({ maxspeed: '30' }, [-50, 60], [50, 60]), way({ maxspeed: '80' }, [9, 0], [9, 200])), [{ from: 0, to: 100, kmh: 50 }]);
+  assert.equal(L(way({ maxspeed: '50' }, [0, 0], [0, 200]), way({ maxspeed: '80' }, [1, 0], [1, 200])).length, 0);
+  assert.equal(L(way({ maxspeed: '60', 'maxspeed:backward': '40' }, [0, 200], [0, 0]))[0].kmh, 40);
+  assert.equal(L(way({ maxspeed: 'KR:urban' }, [0, 0], [0, 200])).length, 0);
+  const st = {}, go = (v, l, t) => T.speeding(st, v, l, t);
+  assert.deepEqual(go(50.4, 50, 1e6), { over: false, warn: false }); assert.deepEqual(go(52, 50, 1001000), { over: true, warn: false }); assert.equal(go(60, 50, 1002000).warn, false);
+  assert.equal(go(60, 50, 1005000).warn, true); assert.equal(go(60, 50, 1010000).warn, false); assert.equal(go(60, 50, 1066000).warn, true);
+  assert.equal(go(60, 30, 1067000).warn, false); assert.equal(go(60, 30, 1070000).warn, true); assert.deepEqual(go(null, 30, 1071000), { over: false, warn: false }); assert.equal(go(90, null, 1072000).over, false);
+}
 console.log('ok');

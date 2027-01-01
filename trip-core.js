@@ -47,9 +47,47 @@
       `way["highway"]["smoothness"~"^(bad|very_bad|horrible|very_horrible|impassable)$"]${a(10)}`,
       `nwr["amenity"~"^(school|kindergarten)$"]${a(60)}`,
     ];
-    if (mode === 'car') q.push(`node["highway"="speed_camera"]${a(15)}`, `way["highway"]["maxheight"]${a(8)}`);
+    if (mode === 'car') q.push(`node["highway"="speed_camera"]${a(15)}`, `way["highway"]["maxheight"]${a(8)}`, `way["highway"]["maxspeed"]${a(8)}`);
     else q.push(`way["highway"="steps"]${a(8)}`, `node["crossing"~"^(uncontrolled|unmarked|zebra)$"]${a(10)}`, `way["highway"]["tunnel"="yes"]${a(8)}`);
     return `[out:json][timeout:25];(${q.join(';')};);out tags geom;`;
+  }
+
+  // 경로가 실제로 지나는 길의 제한속도 구간. 경로와 지도가 같은 선을 쓰므로 4m 안에서 나란한 길만 인정하고,
+  // 겹친 길의 값이 서로 다르면 모르는 것으로 둔다.
+  const kmh = v => /^\d{2,3}$/.test(v || '') ? +v : null;
+  function limits(json, route, from, to) {
+    const segs = [], out = [];
+    for (const w of json.elements || []) {
+      if (w.type !== 'way' || !w.tags?.maxspeed && !w.tags?.['maxspeed:forward']) continue;
+      const g = (w.geometry || []).filter(Boolean), t = w.tags;
+      for (let i = 1; i < g.length; i++) segs.push({ a: g[i - 1], b: g[i], dir: C.bearing(g[i - 1], g[i]), ahead: kmh(t['maxspeed:forward'] || t.maxspeed), back: kmh(t['maxspeed:backward'] || t.maxspeed) });
+    }
+    const near = 4 / KY;
+    for (let d = from; d <= to; d += 20) {
+      const p = C.pointAt(route, d), kx = KX(p.lat), nx = 4 / kx, dir = C.bearing(C.pointAt(route, d - 4), C.pointAt(route, d + 4)), hits = new Set();
+      for (const s of segs) {
+        if (Math.min(s.a.lat, s.b.lat) - near > p.lat || Math.max(s.a.lat, s.b.lat) + near < p.lat || Math.min(s.a.lon, s.b.lon) - nx > p.lon || Math.max(s.a.lon, s.b.lon) + nx < p.lon) continue;
+        const turn = Math.abs((s.dir - dir + 540) % 360 - 180), same = turn < 25;
+        if (!same && turn < 155) continue;
+        const ax = (s.a.lon - p.lon) * kx, ay = (s.a.lat - p.lat) * KY, dx = (s.b.lon - s.a.lon) * kx, dy = (s.b.lat - s.a.lat) * KY;
+        const f = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+        if (Math.hypot(ax + f * dx, ay + f * dy) <= 4) hits.add(same ? s.ahead : s.back);
+      }
+      const v = hits.size === 1 ? [...hits][0] : null, last = out[out.length - 1];
+      if (!v) continue;
+      if (last && last.kmh === v && d - last.to <= 40) last.to = d; else out.push({ from: d, to: d, kmh: v });
+    }
+    return out;
+  }
+  const limitAt = (list, along) => list.find(x => along >= x.from - 10 && along <= x.to + 10)?.kmh ?? null;
+  // 넘으면 바로 over. 말은 3km/h 넘게 3초 이상 이어질 때, 계속 넘으면 1분마다. 제한이 바뀌면 줄일 시간을 준다.
+  function speeding(st, v, limit, now) {
+    if (limit !== st.limit) Object.assign(st, { limit, since: 0, said: -Infinity });
+    const over = limit != null && v != null && Math.round(v) > limit;
+    if (!over || v <= limit + 3) st.since = 0; else st.since ||= now;
+    const warn = !!st.since && now - st.since >= 3000 && now - st.said >= 60000;
+    if (warn) st.said = now;
+    return { over, warn };
   }
 
   // 길(way)이 경로와 실제로 겹치는 구간. 가로지르기만 하는 길은 null.
@@ -229,6 +267,6 @@
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
+  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

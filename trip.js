@@ -15,7 +15,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
 
   function load(nav, along = 0) {
     clear();
-    const { route, mode } = nav, signal = nav.ctrl.signal, c = cur = { nav, route, mode, raw: [], items: [], state: {}, said: new Set(), open: new Set(), upto: 0, cams: [], weather: null, lastSaid: 0 };
+    const { route, mode } = nav, signal = nav.ctrl.signal, c = cur = { nav, route, mode, raw: [], items: [], state: {}, said: new Set(), open: new Set(), upto: 0, limits: [], cams: [], weather: null, lastSaid: 0 };
     add(c, T.moves(route, mode));
     add(c, T.troubles(prefs().trouble, route));
     $('brief').hidden = false;
@@ -42,8 +42,10 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
     let j;
     try { j = await overpass(T.hazardQuery(c.route, c.mode, from, to), c.nav.ctrl.signal); } catch (e) { c.upto = from; c.nextTry = Date.now() + 60000; throw e; } // 이동 중이면 1분 뒤 같은 구간을 다시 받는다
     c.nextTry = 0;
+    if (c.mode === 'car') c.limits.push(...T.limits(j, c.route, from, to));
+    const known = Math.round(c.limits.reduce((n, x) => n + x.to - x.from + 20, 0) / to * 100);
     add(c, T.fromOsm(j, c.route, c.mode).filter(i => !c.raw.some(r => r.id === i.id)));
-    return `${c.raw.filter(i => i.source === 'OpenStreetMap').length}건${to < c.route.total ? ` (앞 ${T.len(to)}까지)` : ''}`;
+    return `${c.raw.filter(i => i.source === 'OpenStreetMap').length}건${to < c.route.total ? ` (앞 ${T.len(to)}까지)` : ''}${c.mode === 'car' ? `, 제한속도는 ${Math.min(100, known)}% 확인` : ''}`;
   }
   const missing = note => Object.assign(new Error(note), { note });
   async function history(c, signal) {
@@ -319,5 +321,5 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onD
   $('sightImg').onerror = () => { $('sight').hidden = true; };
   const items = () => cur?.items || [];
   const open = id => { const i = items().find(i => String(i.id) === String(id)); if (i) { stopTour(); look(i); card(i); } };
-  return { FOCUS: Object.keys(FOCUS), items, open, answer, fit, load, clear, brief, move, aheadText, stopTour };
+  return { FOCUS: Object.keys(FOCUS), items, open, answer, limit: along => cur ? T.limitAt(cur.limits, along) : null, fit, load, clear, brief, move, aheadText, stopTour };
 }

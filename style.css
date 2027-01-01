@@ -222,3 +222,5 @@ body[data-nav=live] .me{width:44px;height:44px;border:0;border-radius:0;box-shad
 body[data-nav=live]:not([data-sheet=open]) #guide{padding:12px 16px}body[data-nav=live] #guideLeft{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #speed{grid-area:1/1;z-index:1;align-self:start;justify-self:start;margin:max(10px,env(safe-area-inset-top)) 10px;min-width:92px;padding:8px 12px 7px;background:#303538;color:#fff;border-radius:6px;box-shadow:0 1px 5px #0006;text-align:center;pointer-events:none}
 #speed[hidden]{display:none}#speed b{display:block;font:400 46px/1 var(--sign-font);font-variant-numeric:tabular-nums}#speed small{font-size:14px;color:#d3d8d5}
+#speed:not([hidden]){display:flex;align-items:center;gap:10px}#speed>div{min-width:68px}#speed.over{background:#d3121f}#speed.over small{color:#fff;font-weight:700}
+#limit{flex:none;width:56px;height:56px;border-radius:50%;border:7px solid #d3121f;background:#fff;color:#111;font:400 25px/42px var(--sign-font);text-align:center}#speed.over #limit{box-shadow:0 0 0 2px #fff}#limit[hidden]{display:none}

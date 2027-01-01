@@ -239,12 +239,20 @@
 
   // 지금 속도. 위치가 8초 넘게 안 오면(터널 등) 옛 값을 보여 주지 않는다.
   let quiet = 0;
+  const fast = {}; // 과속 안내 상태
+  const limitNow = () => nav?.live && nav.route && !nav.off ? Trip.limit(nav.along) : null;
   function drawSpeed() {
     clearTimeout(quiet);
     const on = nav?.live && nav.mode === 'car', fresh = me?.known && Date.now() - me.t < 8000;
     $('speed').hidden = !on;
     if (!on) return;
-    $('kmh').textContent = fresh ? Math.round(me.speed * 3.6) : '–';
+    const v = fresh ? me.speed * 3.6 : null, limit = limitNow(), { over, warn } = TripCore.speeding(fast, v, limit, Date.now());
+    $('kmh').textContent = fresh ? Math.round(v) : '–';
+    $('limit').hidden = limit == null;
+    $('limit').textContent = limit ?? '';
+    $('speed').classList.toggle('over', over);
+    $('over').hidden = !over;
+    if (warn) tell(`제한속도 ${limit}킬로미터 구간입니다. 속도를 줄여 주세요.`, true);
     if (fresh) quiet = setTimeout(drawSpeed, 8100);
   }
   function onPosition(pos) {
@@ -255,9 +263,8 @@
     const v = Core.speedOf(pos.coords.speed, last, me);
     me.known = v !== null;
     me.speed = v ?? (last && t - last.t < 10000 ? last.speed : 0);
-    drawSpeed();
     if (map) { if (meDot) meDot.setLngLat([me.lon, me.lat]); else meDot = pin(me, el('div', { className: 'me' })).setRotationAlignment('map').setPitchAlignment('map'); }
-    if (nav) { drawAreas(); return navMove(); }
+    if (nav) { drawAreas(); navMove(); return drawSpeed(); }
     if (first) {
       if (!sel?.place) select({ ...me, mine: true });
     } else {
@@ -579,6 +586,7 @@
       select({ lat: p.lat, lon: p.lon, place: p });
       tell(`${p.name}, ${Core.away(from, p)}에 있습니다. 가려면 안내 시작이라고 말하세요.`);
     };
+    if (c.type === 'ask' && c.about === 'limit') { const l = limitNow(); return tell(l ? `지금 구간 제한속도는 ${l}킬로미터입니다.` : '지금 구간의 제한속도는 확인되지 않았습니다. 표지판을 봐 주세요.'); }
     if (c.type === 'ask' && c.about === 'speed') return tell(me?.known && Date.now() - me.t < 8000 ? `지금 시속 ${Math.round(me.speed * 3.6)}킬로미터입니다.` : '지금은 위치 신호가 약해 속도를 알 수 없습니다.');
     if (c.type === 'ask') return tell(nav?.route ? Trip.answer(c.about, nav.along) : '먼저 갈 곳을 말해 주세요. 경로를 준비한 뒤에 답할 수 있습니다.');
     if (c.type === 'volume') {
