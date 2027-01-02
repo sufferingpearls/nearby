@@ -5,6 +5,7 @@
     let list = [], now = null, timer = 0, guard = 0, last = null;
     const pace = u => 1 / Math.min(1.2, Math.max(.8, u?.rate || 1)); // 천천히 말하면 쉬는 틈도 길게
     function next() {
+      while (list[0]?.u.by < Date.now()) list.shift().done?.(); // 너무 늦어 틀린 말이 되는 안내는 버린다
       timer = 0;
       const item = list.shift();
       if (!item) { last = null; return; }

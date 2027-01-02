@@ -18,4 +18,9 @@ const u = (...a) => a.map(text => ({ text, rate: 1 }));
 { const r = rig(); r.synth.mute = true; r.line.say(u('가', '나')); r.run(20000); assert.equal(r.log.length, 2, '끝 신호가 없어도 넘어간다'); assert(!r.line.busy()); }
 { const r = rig(); r.line.say(u('가나')); r.line.stop(); r.run(5000); assert.equal(r.log.length, 1); assert(!r.line.busy()); }
 { const r = rig(); r.synth.mute = true; r.synth.speaking = true; r.line.say(u('가', '나')); r.run(60000); assert.equal(r.log.length, 2, '말하는 중으로 굳어도 풀린다'); }
+{ // 밀려서 늦은 말은 버리고 다음 말을 한다
+  const spoke = [], synth = { speaking: false, speak: u => spoke.push(u), cancel() {} }, jobs = [], clock = { set: f => jobs.push(f), clear() {} }, line = Line(synth, clock);
+  const a = { text: 'a' }, late = { text: 'late', by: Date.now() - 1 }, b = { text: 'b', by: Date.now() + 9000 };
+  line.say([a]); line.say([late]); line.say([b]); a.onend(); jobs.pop()(); assert.deepEqual(spoke.map(u => u.text), ['a', 'b']);
+}
 console.log('ok');

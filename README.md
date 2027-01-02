@@ -22,7 +22,7 @@
 휴대폰: https://sufferingpearls.github.io/nearby/ (GitHub Pages). `index.html`을 파일로 직접 열면 지도가 막힐 수 있다.
 
 ## 테스트
-    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js && node test/natural.test.js
+    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js && node test/ears.test.js && node test/natural.test.js
 
 ## 공공자료 연결
 1. 사고다발지 이력: [전국교통사고다발지역표준데이터](https://www.data.go.kr/data/15029185/standard.do)의 CSV를 받아 `node tools/build-data.mjs 파일.csv`. 또는 같은 페이지에서 활용신청한 인증키를 저장소 비밀값 `DATA_GO_KR_KEY`로 넣고 Actions의 "사고다발지 이력"을 실행한다.
@@ -109,3 +109,11 @@
 경로가 정해지면 `voice-worker.js`가 그 길의 안내 문장을 미리 만들어 Cache Storage에 둔다. 급한 회전 안내는 만들어 둔 소리가 없으면 기다리지 않고 기기 목소리로 말한다. 할 일이 없으면 3분 뒤 메모리를 비우고, 만들다가 앱이 두 번 꺼지면 더 시도하지 않는다.
 
 `?voice`를 붙여 열면 목소리 받기 단추를 바로 보여 준다.
+
+## 계속 듣기
+
+설정의 '계속 듣기'를 켜면 '내비야'라고 부른 뒤의 말을 명령으로 쓴다(`ears.js`). 처음에는 꺼져 있다. 앱이 말하는 동안과 화면을 보지 않을 때는 듣지 않는다. 음성은 브라우저 제공사의 인식 서비스로 가며, 부르지 않은 말은 앱이 저장하지 않는다.
+
+## 갈림길 안내
+
+빠지는 길, 갈라지는 길, 합류하는 곳은 600미터(빠르게 달리면 1킬로미터) 앞에서 옮길 차로를 먼저 말하고, 회전 거리에서 이어질 도로 이름과 함께 다시 말한다. 400미터 안에 이어지는 갈림길은 앞 안내에 붙인다. 화면의 화살표는 실제로 갈라진 모양(갈 길은 굵게, 다른 길은 흐리게)으로 바뀌고, 지나온 뒤 500미터는 잘못 든 것을 더 빨리 알아챈다. 경로 서버가 알려 준 쪽과 도로가 놓인 순서가 다르면 순서를 따른다.

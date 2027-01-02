@@ -64,7 +64,7 @@ assert.equal(C.find(ps, o, '수족관'), null);
 const sg = C.toRoute({ code: 'Ok', routes: [{ geometry: { coordinates: line }, legs: [{ steps: [
   { maneuver: { type: 'depart' }, distance: 10 }, { maneuver: { type: 'new name', modifier: 'straight' }, name: '가로', distance: 10 },
   { maneuver: { type: 'off ramp', modifier: 'slight right' }, destinations: '50: 인천, 원주', exits: '45B', distance: 10 }, { maneuver: { type: 'arrive' }, distance: 0 }] }] }] });
-assert.equal(sg.steps.length, 3); assert.equal(sg.steps[1].at, 20); assert.equal(sg.steps[1].text, '오른쪽, 45B 출구로 나가 인천·원주 방향으로 가세요');
+assert.equal(sg.steps.length, 3); assert.equal(sg.steps[1].at, 20); assert.equal(sg.steps[1].text, '인천·원주 방향, 45B번 출구로 빠지세요');
 assert.equal(C.command('걸어서 서울역까지 안내해 줘').walk, true); assert(!C.command('서울역 안내해 줘').walk);
 assert.equal(C.spoken('서울역까지 차로 3.0km입니다. 사고 이력이 있습니다(3건).'), '서울역까지 차로 3킬로미터예요. 사고 이력이 있어요, 3건.');
 assert.equal(C.spoken('320미터 앞에 공사 구간입니다.'), '300미터 앞에 공사 구간이에요.');
@@ -144,3 +144,16 @@ for (const s of ['전체 경로 보여줘', '전체경로보기', '길 전체 �
   assert(Math.abs(sun(p, Date.parse('2027-06-21T12:35:00+09:00')).alt - 75.9) < 1);
 }
 console.log('ok');
+
+// 갈림길: 빠지는 길은 이어질 도로 이름과 미리 옮길 차로까지, 방향이 어긋나면 도로가 놓인 순서를 따른다
+{
+  const X = (type, modifier, name, d, bearings, out, lanes) => ({ distance: d, name, maneuver: { type, modifier }, intersections: [{ bearings, entry: bearings.map(b => b !== 180), in: bearings.indexOf(180), out, lanes }] });
+  const mk = list => C.toRoute({ code: 'Ok', routes: [{ geometry: { coordinates: [[127, 37], [127, 37.1]] }, legs: [{ steps: [...list, { distance: 0, name: '', maneuver: { type: 'arrive' } }] }] }] }).steps;
+  const main = { distance: 3000, name: '과천대로', maneuver: { type: 'depart' } };
+  let s = mk([main, X('off ramp', 'slight right', '', 300, [0, 12, 180], 1, [{ valid: false }, { valid: false }, { valid: true }]), X('merge', 'slight left', '경수대로', 2000, [0, 180], 0)]);
+  assert.equal(s[1].say, '경수대로 방향, 오른쪽 길로 빠지세요.'); assert.equal(s[1].early, '앞에서 오른쪽으로 빠지니, 오른쪽 끝 차로를 타세요.');
+  assert.equal(s[2].say, '경수대로 방향, 왼쪽 본선에 합류하세요.');
+  s = mk([main, X('fork', 'slight right', '과천대로', 300, [0, 15, 180], 0), X('fork', 'slight left', '과천대로', 2000, [15, 180, 345], 2)]);
+  assert.equal(s[1].say, '과천대로 그대로, 직진하세요.'); assert.match(s[1].early, /빠지지 말고 직진/); assert.equal(s[1].then, '이어서 300미터 뒤 왼쪽입니다.'); assert.equal(s[2].say, '과천대로 그대로, 왼쪽 길로 가세요.');
+  s = mk([main, X('fork', 'slight right', '가길', 900, [0, 20, 180, 340], 0)]); assert.equal(s[1].say, '가길 방향, 가운데 길로 가세요.');
+}

@@ -185,6 +185,50 @@
     const side = SIDE[m.modifier] || '계속', exit = s.exits ? `${s.exits.split(/[;,]/)[0]} 출구로 나가 ` : '', verb = m.type === 'merge' ? '합류하세요' : '가세요';
     return name ? `${side.replace(/ ?방향으로$|으로$/, '')}, ${exit}${name} 방향으로 ${verb}` : `${side} ${exit}${verb}`;
   }
+  // 갈림길에서 앞으로 갈 수 있는 길들. 왼쪽부터, rel은 지금 가는 방향에서 꺾이는 각도다.
+  function branches(x) {
+    const { bearings = [], entry = [], in: i, out } = x || {};
+    if (i === undefined || bearings[out] === undefined) return [];
+    return bearings.map((b, k) => ({ rel: ((b - bearings[i] + 720) % 360) - 180, me: k === out, k })).filter(b => b.k !== i && (b.me || entry[b.k])).sort((a, b) => a.rel - b.rel);
+  }
+  // 빠지고, 갈라지고, 합류하는 곳은 꺾는 방향만으로 알기 어렵다. 어느 쪽 차로에서, 무슨 길로 이어지는지를 함께 말한다.
+  function guideForks(steps, roads) {
+    const COUNT = ['', '한', '두', '세', '네'], name = s => s.dest || s.road;
+    steps.forEach((s, i) => {
+      const split = /fork|ramp/.test(s.type), around = branches(s.fork), me = around.findIndex(b => b.me), near = around.filter(b => !b.me && Math.abs(b.rel - around[me]?.rel) <= 50);
+      // 경로 서버가 말하는 쪽과 도로가 놓인 순서가 어긋나면(오른쪽이라는데 더 오른쪽에 길이 또 있음) 놓인 순서를 믿는다.
+      const fwd = around.filter(b => Math.abs(b.rel) < 75), mine = fwd.findIndex(b => b.me);
+      if (/fork|ramp/.test(s.type) && fwd.length === 2 && mine >= 0 && Math.abs(fwd[1].rel - fwd[0].rel) >= 5 && /left|right/.test(s.modifier) && /left/.test(s.modifier) !== (mine === 0)) s.modifier = Math.abs(fwd[mine].rel) < 8 ? 'straight' : mine ? 'slight right' : 'slight left';
+      // 살짝 갈라지는 길인데 '우회전'이라고 하면 더 꺾이는 길을 찾게 된다
+      if (s.tricky && !split && /^(left|right)$/.test(s.modifier) && Math.abs(around[me].rel) < 35) { s.modifier = 'slight ' + s.modifier; const way = `${name(s) ? name(s) + ' 방향, ' : ''}${/left/.test(s.modifier) ? '왼쪽' : '오른쪽'} 길로 가세요`; s.text = way; s.say = way + '.'; }
+      const side = /left/.test(s.modifier) ? '왼쪽' : /right/.test(s.modifier) ? '오른쪽' : '';
+      s.tricky = split || (!!near.length && !/depart|arrive|merge|roundabout|rotary/.test(s.type));
+      if (!split && s.tricky && !name(s)) { // 이름 없는 길로 꺾는 갈림길
+        const onto = roads.find(r => r.name && r.at >= s.at && r.at - s.at < 1500)?.name;
+        if (onto) { s.say = `${onto} 방향, ${s.say}`; s.text = s.say.replace(/\.$/, ''); }
+      }
+      if (split || s.type === 'merge') {
+        // 이름 없는 연결로면 그 길이 이어지는 첫 도로 이름을 쓴다
+        const onto = name(s) || roads.find(r => r.name && r.at >= s.at && r.at - s.at < 2500)?.name || '', same = !s.dest && s.road && s.road === s.prior;
+        let to = '';
+        if (onto) to = same ? `${onto} 그대로, ` : `${onto} 방향, `;
+        const which = fwd.length > 2 && mine > 0 && mine < fwd.length - 1 ? '가운데' : fwd.length > 2 && side ? '맨 ' + side : side;
+        s.act = s.type === 'merge' ? `${side ? side + ' ' : ''}본선에 합류하세요` : /off ramp/.test(s.type) ? `${s.exit ? s.exit + '번 출구로' : `${which || '옆'}${which ? ' 길로' : '길로'}`} 빠지세요` : which ? `${which} 길로 가세요` : '직진하세요';
+        s.say = `${to}${s.act}.`; s.text = `${to}${s.act}`;
+        // 본선에서 미리 옮겨 둘 차로. 차로가 등록된 곳은 몇 개 차로인지까지 말한다.
+        const lanes = s.fork?.lanes || [], ok = lanes.map(l => l.valid), n = ok.filter(Boolean).length, edge = side === '왼쪽' ? ok.slice(0, n) : ok.slice(-n || ok.length);
+        const lane = side && n && n < ok.length && n < 5 && edge.every(Boolean) ? n === 1 ? `${side} 끝 차로를 타세요` : `${side} ${COUNT[n]} 개 차로 중 하나를 타세요` : side ? `${side} 차로로 옮기세요` : '';
+        if (split && !side) s.early = '앞 갈림길에서 옆길로 빠지지 말고 직진하세요.';
+        if (split && lane && which !== '가운데') s.early = `${/off ramp/.test(s.type) ? `앞에서 ${side}으로 빠지니` : `앞 갈림길에서 ${side}이니`}, ${lane}.`;
+      }
+    });
+    // 바로 이어지는 갈림길은 앞 안내에 붙여 미리 알린다
+    steps.forEach((s, i) => {
+      const next = steps[i + 1], gap = next && next.at - s.at;
+      if (i && next?.tricky && gap < 400) s.then = `이어서 ${Math.max(50, Math.round(gap / 50) * 50)}미터 뒤 ${/left/.test(next.modifier) ? '왼쪽' : /right/.test(next.modifier) ? '오른쪽' : '직진'}입니다.`;
+    });
+    return steps;
+  }
   // OSRM 응답을 안내에 쓸 형태로: 좌표, 누적 거리, 단계별 시작 지점(출발점에서의 거리)
   // 길이가 긴 도로 이름 둘. 여러 경로를 구별해 부를 때 쓴다.
   function via(steps) {
@@ -198,14 +242,16 @@
     const pts = r.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })), cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distance(pts[i - 1], pts[i]));
     const total = cum[cum.length - 1], steps = [], roads = [], duration = r.duration || total / 1.1;
-    let at = 0;
+    let at = 0, was = '';
     for (const s of r.legs[0].steps) {
       if ((roads[roads.length - 1]?.name ?? null) !== (s.name || '')) roads.push({ at, name: s.name || '' });
       // 길 이름만 바뀌거나 그대로 직진하는 곳은 안내하지 않는다.
-      if (s.maneuver.modifier === 'straight' && /^(new name|continue|turn|notification)$/.test(s.maneuver.type)) { at += s.distance; continue; }
-      steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s), say: stepSay(s), type: s.maneuver.type, modifier: s.maneuver.modifier, road: s.name || '', dest: signpost(s), exit: (s.exits || '').split(/[;,]/)[0], fork: s.intersections?.[0] });
+      if (s.maneuver.modifier === 'straight' && /^(new name|continue|turn|notification)$/.test(s.maneuver.type)) { at += s.distance; was = s.name || was; continue; }
+      steps.push({ at: s.maneuver.type === 'arrive' ? total : Math.min(at, total), text: stepText(s), say: stepSay(s), type: s.maneuver.type, modifier: s.maneuver.modifier, road: s.name || '', dest: signpost(s), exit: (s.exits || '').split(/[;,]/)[0], prior: was, fork: s.intersections?.[0] });
+      was = s.name || was;
       at += s.distance;
     }
+    guideForks(steps, roads);
     return { pts, cum, total, steps, roads, duration, via: via(r.legs[0].steps) };
   }
   // 경로의 그 지점이 속한 도로 이름. 이름이 등록되지 않은 길이면 빈 글자.
@@ -414,6 +460,6 @@
     const to = p(q.get('to')), from = p(q.get('from'));
     return to && !(q.has('from') && !from) ? { to, from, mode: q.get('by') === 'walk' ? 'walk' : 'car' } : null;
   }
-  const api = { sun, picks, looser, isKind, roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { branches, sun, picks, looser, isKind, roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

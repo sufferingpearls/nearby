@@ -14,6 +14,25 @@
     svg.append(p);
     return svg;
   }
+  // 헷갈리는 갈림길은 화살표 대신 실제로 갈라진 모양을 그린다. 갈 길은 굵고 환하게, 다른 길은 흐리게.
+  function junction(s, branches) {
+    const merge = s.type === 'merge' && /left|right/.test(s.modifier || ''), list = branches.filter(b => Math.abs(b.rel) < 150);
+    if (!merge && (list.length < 2 || !list.some(b => b.me))) return arrow(s);
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), add = (d, me) => { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('class', me ? 'mine' : 'other'); svg.append(p); };
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+    if (merge) {
+      const f = /left/.test(s.modifier) ? x => x : x => 24 - x;
+      add(`M${f(7)} 23V3`); add(`M${f(18)} 23C${f(18)} 15 ${f(7)} 17 ${f(7)} 10V2M${f(2.5)} 6.5 ${f(7)} 2 ${f(11.5)} 6.5`.replace(/M(\S+) 7 /, 'M$1 7L'), true);
+      return svg;
+    }
+    // 실제 각도는 10도 남짓이라 그대로 그리면 겹친다. 이웃한 길은 적어도 64도 벌린다.
+    const a = list.map(b => b.rel); for (let i = 1; i < a.length; i++) a[i] = Math.max(a[i], a[i - 1] + 64);
+    const wide = list.every(b => Math.abs(b.rel) < 60), mid = s.modifier === 'straight' ? a[list.findIndex(b => b.me)] : wide ? (a[0] + a[a.length - 1]) / 2 : 0, end = (i, r) => { const t = (a[i] - mid) * Math.PI / 180; return [12 + r * Math.sin(t), 13.5 - r * Math.cos(t)]; }, n = v => v.toFixed(1);
+    list.forEach((b, i) => { if (!b.me) { const [x, y] = end(i, 11.5); add(`M12 13.5 ${n(x)} ${n(y)}`); } });
+    const k = list.findIndex(b => b.me), [x, y] = end(k, 12), t = (a[k] - mid) * Math.PI / 180, tip = d => `${n(x - 4.5 * Math.sin(t + d))} ${n(y + 4.5 * Math.cos(t + d))}`;
+    add(`M12 23V13.5L${n(x)} ${n(y)}M${tip(.75)}L${n(x)} ${n(y)}L${tip(-.75)}`, true);
+    return svg;
+  }
   function canvas(w, h, draw) {
     const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
     c.width = w * 2; c.height = h * 2; g.scale(2, 2); g.lineCap = g.lineJoin = 'round'; draw(g);
@@ -95,6 +114,6 @@
     p('r-line', 'line-color', dark ? '#3d82ff' : COLOR.route);
     p('r-warn', 'text-color', dark ? '#fff' : '#0a0c10'); p('r-warn', 'text-halo-color', dark ? '#0a0c10' : '#fff');
   }
-  const api = { init, theme, draw, spans, signs, shape, arrow, COLOR };
+  const api = { init, theme, draw, spans, signs, shape, arrow, junction, COLOR };
   if (typeof module !== 'undefined') module.exports = api; else root.RouteMap = api;
 })(this);
