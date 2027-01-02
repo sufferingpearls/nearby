@@ -12,9 +12,20 @@
 [hidden]{display:none!important}
 body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow:hidden}
 #view{position:relative;flex:1;background:#000;overflow:hidden}
-video,canvas{position:absolute;inset:0;width:100%;height:100%}
+video,canvas,#space{position:absolute;inset:0;width:100%;height:100%}
 video{object-fit:cover}
 video.mirror{transform:scaleX(-1)}
+#space{display:none;background:radial-gradient(ellipse at 50% 54%,#1b2a3a,#0a1019 80%)}
+#space canvas{touch-action:none;cursor:grab}
+.tags{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.tags span{position:absolute;left:0;top:0;padding:1px 8px;border:1px solid #71aeed;border-radius:7px;background:#12243de8;font-size:14px;white-space:pre}
+#tools{display:none;position:absolute;right:10px;top:calc(8px + env(safe-area-inset-top));gap:8px}
+#tools button{flex:none;min-height:44px;padding:0 12px;background:#172232}
+.three #tools{display:flex}
+.three #status{top:calc(60px + env(safe-area-inset-top))}
+.three #space{display:block}
+.three video,.three #canvas{inset:auto 10px 10px auto;width:34%;height:34%;border-radius:8px;pointer-events:none}
+.three video{background:#000;outline:1px solid #777}
 #msg{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px;max-width:460px;margin:auto}
 h1{font-size:30px;line-height:1.15;margin:0}
 p{margin:0}
@@ -39,14 +50,16 @@ dialog small{color:var(--sub);font-size:14px}
 .row{display:flex;gap:8px;margin-top:16px}
 @media(orientation:landscape) and (max-height:520px){
   body:has(#list:not([hidden])){display:grid;grid-template:1fr auto/minmax(0,1fr) 300px}
-  #view{grid-row:1/3}#list{height:auto}
+  #view{grid-row:1/3}#list{height:auto}nav{flex-wrap:wrap}nav button{flex:1 1 40%}
 }
 </style>
 </head>
 <body>
 <main id="view">
+  <div id="space" role="img" aria-label="인식한 사물의 3D 배치"></div>
   <video id="video" playsinline muted></video>
   <canvas id="canvas"></canvas>
+  <div id="tools"><button id="look">모형으로 보기</button><button id="top" aria-pressed="false">위에서 보기</button></div>
   <div id="status" role="status" hidden></div>
   <section id="msg">
     <h1>사물 인식 카메라</h1>
@@ -57,6 +70,7 @@ dialog small{color:var(--sub);font-size:14px}
 </main>
 <ul id="list" hidden></ul>
 <nav id="nav" hidden>
+  <button id="three" aria-pressed="false">3D 뷰</button>
   <button id="pause">멈춤</button>
   <button id="flip">앞뒤 전환</button>
   <button id="open">설정</button>
@@ -74,6 +88,7 @@ dialog small{color:var(--sub);font-size:14px}
 </dialog>
 <script type="module">
 import { Tracker, focalPx, nameOf, fmtDist, fmtSpeed, fmtBearing, fmtMove } from './core.js';
+import { createView } from './view3d.js';
 
 const VER = '1.5.0';
 const LIB = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
@@ -89,6 +104,7 @@ const store = {
 let detector, stream, facing = 'environment', source = '', running = false, raf = 0;
 let conf = store.get('conf', 45), shown = [], fps = 0, lastRun = 0, lastFrame = -1, lastList = 0, turnedAt = -1e9;
 const tracker = new Tracker();
+let space = null, three = false, pitch = 0;
 const calKey = () => 'cal.' + source;
 const focal = () => focalPx(video.videoWidth, video.videoHeight, FOV) * store.get(calKey(), 1);
 
@@ -126,11 +142,18 @@ const camError = (e) => ({
 
 // iOS는 버튼을 누른 순간에만 움직임 센서 허용을 물을 수 있다.
 function askMotion() {
-  try { DeviceMotionEvent?.requestPermission?.().catch(() => {}); } catch { /* 센서 없음 */ }
+  try { DeviceMotionEvent?.requestPermission?.().catch(() => {}); DeviceOrientationEvent?.requestPermission?.().catch(() => {}); } catch { /* 센서 없음 */ }
 }
 addEventListener('devicemotion', (e) => {
   const r = e.rotationRate;
   if (r && Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0) > 8) turnedAt = performance.now();
+});
+
+// 뒤 카메라가 바라보는 방향의 높낮이. 세로로 들든 가로로 들든 같은 식이다.
+addEventListener('deviceorientation', (e) => {
+  if (e.beta === null || e.gamma === null) return;
+  const d = Math.PI / 180;
+  pitch = pitch * 0.8 - Math.asin(Math.cos(e.beta * d) * Math.cos(e.gamma * d)) * 0.2;
 });
 
 let busy = false;
@@ -157,7 +180,7 @@ async function begin(file) {
     } catch (e) { return fail(file ? '이 동영상은 재생할 수 없습니다. 다른 파일을 골라 주세요.' : camError(e)); }
     try { await loadDetector(); }
     catch (e) { console.error(e); return fail('인식 모델을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.'); }
-    tracker.reset(); shown = []; lastFrame = -1; lastRun = 0; fps = 0;
+    tracker.reset(); space?.reset(); shown = []; lastFrame = -1; lastRun = 0; fps = 0;
     $('nav').hidden = $('list').hidden = false; $('flip').disabled = !!file;
     resume();
   } finally { busy = false; }
@@ -185,6 +208,7 @@ function tick() {
   lastRun = now;
   say(turning ? '휴대전화가 움직여 속도를 재지 않습니다' : `초당 ${Math.round(fps)}회 인식`);
   draw(W, H);
+  if (three) show3d();
   if (now - lastList > 300) { lastList = now; list(); }
 }
 
@@ -201,6 +225,7 @@ function draw(W, H) {
     const x = k.box.x * s + ox, y = k.box.y * s + oy, w = k.box.w * s, h = k.box.h * s;
     g.strokeStyle = '#000'; g.lineWidth = 5; g.strokeRect(x, y, w, h);
     g.strokeStyle = color(k); g.lineWidth = 2.5; g.strokeRect(x, y, w, h);
+    if (three) continue; // 작은 화면에는 상자만
     const t = [`${nameOf(k.label)} ${k.id}`, !k.cut && k.pos && fmtDist(k.pos.dist), k.vel?.speed > 0 && fmtSpeed(k)].filter(Boolean).join('  ');
     const tw = g.measureText(t).width + 14;
     const tx = Math.max(0, Math.min(cw - tw, x)), ty = Math.max(0, Math.min(ch - 26, y - 26));
@@ -237,6 +262,37 @@ function tip(t) { $('calTip').textContent = t; }
 $('start').onclick = () => { askMotion(); begin(); };
 $('file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) begin(f); };
 $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; begin(); };
+// 화면에 보이는 가로 화각(보정값 반영)으로 부채꼴 시야를 그린다.
+function show3d() {
+  const f = focal(), fov = (Math.atan(video.videoWidth / 2 / f) * 360) / Math.PI;
+  space.update(shown, f, source === 'file' ? 0 : source === 'user' ? -pitch : pitch, Math.round(fov), video, source === 'user');
+}
+$('three').onclick = async () => {
+  if (!space) {
+    $('three').disabled = true; $('three').textContent = '받는 중';
+    try { space = await createView($('space')); }
+    catch (e) { console.error(e); $('three').textContent = '다시 시도'; return; }
+    finally { $('three').disabled = false; }
+  }
+  three = !three;
+  $('view').classList.toggle('three', three);
+  $('three').textContent = three ? '카메라' : '3D 뷰';
+  $('three').setAttribute('aria-pressed', three);
+  space.reset();
+  if (video.videoWidth) draw(video.videoWidth, video.videoHeight);
+  if (three) show3d();
+};
+$('top').onclick = () => {
+  const on = $('top').getAttribute('aria-pressed') !== 'true';
+  $('top').setAttribute('aria-pressed', on); $('top').textContent = on ? '비스듬히 보기' : '위에서 보기';
+  space.setTop(on);
+};
+let photo = true;
+$('look').onclick = () => {
+  photo = !photo; $('look').textContent = photo ? '모형으로 보기' : '실제 모습 보기';
+  space.setPhoto(photo); show3d();
+};
+addEventListener('resize', () => { if (three) space.draw(); });
 $('pause').onclick = () => {
   if (running) { running = false; if (source === 'file') video.pause(); $('pause').textContent = '계속'; say('멈춤'); }
   else { tracker.reset(); lastRun = 0; video.play(); resume(); }
