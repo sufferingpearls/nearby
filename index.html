@@ -8,7 +8,7 @@
 <meta property="og:title" content="가는 길 미리 보기">
 <meta property="og:description" content="눌러서 경로와 주의할 곳을 출발 전에 살펴보세요.">
 <link rel="stylesheet" href="vendor/maplibre-gl.css?v=afb6efe2">
-<link rel="stylesheet" href="style.css?v=738143f3">
+<link rel="stylesheet" href="style.css?v=712689d0">
 </head>
 <body data-tab="trip">
 <div id="map" aria-label="지도. 누른 지점 근처의 활동을 추천합니다"></div>
@@ -20,6 +20,7 @@
 <p id="hint" hidden></p>
 <button id="ear" type="button" aria-label="계속 듣는 중. 누르면 끕니다" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>내비야</span></button>
 <nav id="dock" aria-label="바로가기" hidden></nav>
+<section id="pop" aria-labelledby="popTitle" hidden><h2 id="popTitle"></h2><p id="popNote"></p><div id="popList"></div></section>
 <section id="shareBox" aria-labelledby="shareTitle" hidden><h2 id="shareTitle">경로 공유</h2><p id="shareNote" role="status"></p>
   <div id="cardShot"><img id="shareImg" alt="공유할 경로 그림" hidden><span id="shotState">그림을 만드는 중…</span></div>
   <button id="sharePic" type="button" disabled>그림 보내기</button>
@@ -104,7 +105,8 @@
 <script src="ears.js?v=d9f111e3"></script>
 <script src="natural.js?v=e1d9ebd0"></script>
 <script src="voice.js?v=22b2e4e2"></script>
-<script src="here.js?v=eb61decb"></script>
-<script src="app.js?v=68d6f147"></script>
+<script src="tiles.js?v=78644e94"></script>
+<script src="here.js?v=1d9ab1af"></script>
+<script src="app.js?v=106ef2a3"></script>
 </body>
 </html>

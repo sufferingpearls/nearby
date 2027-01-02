@@ -159,3 +159,10 @@ body[data-nav=live]:not([data-sheet=open],.picking,.touring){& main{display:flex
 #turn .mine,.tile .mine{stroke-width:3.2}#turn .other,.tile .other{stroke-width:2.6;opacity:.5}
 body:not([data-nav=live],[data-nav=plan],.docked) #ear{margin-bottom:calc(var(--sheet) + 54px)}body:not([data-nav=live],[data-nav=plan],.docked):has(#ear:not([hidden])) #reply{margin-bottom:calc(var(--sheet) + 104px)}
 #card .tile .sign{stroke-width:2}
+/* 물음 판 */
+#pop{z-index:3;align-self:end;justify-self:center;width:min(440px,calc(100% - 20px));margin:0 10px max(10px,env(safe-area-inset-bottom));padding:16px 16px 14px;border-radius:26px;background:var(--bg);box-shadow:var(--shadow)}#pop[hidden]{display:none}#pop h2{font-size:20px;line-height:1.3}#pop p{margin:4px 0 0;color:var(--soft);font-size:15px;white-space:pre-line}#popList{display:grid;gap:8px;margin-top:12px}#popList button{display:grid;gap:1px;min-height:58px;padding:9px 16px;text-align:left;line-height:1.35}#popList small{font-size:14px;color:var(--soft)}#popList .quiet{min-height:46px;text-align:center;background:none}
+body:has(#pop:not([hidden])) :is(#reply,#ear,#dock){display:none}body:has(#pop:not([hidden])):not([data-nav=live]) main{display:none}
+#dock button{font-size:12.5px}
+.pnum{width:38px;height:38px;border-radius:50%;background:var(--route);color:#fff;border:3px solid #fff;font:600 21px/32px var(--num);text-align:center;box-shadow:0 2px 8px #0005}
+#pop.slim{padding:10px 12px}#pop.slim h2{font-size:14px;color:var(--soft)}.slim #popList{grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}.slim #popList button{min-height:60px;padding:7px 10px;border-radius:16px}.slim #popList b{white-space:nowrap;font-size:16px}.slim #popList small{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.slim #popList .quiet{position:absolute;top:0;right:4px;min-height:36px;padding:6px 12px;font-size:14px}#pop.slim{position:relative}
+#popList button{align-content:center}

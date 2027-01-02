@@ -39,6 +39,7 @@
     map.on('click', e => {
       if (e.originalEvent.target !== map.getCanvas()) return; // 표식은 저마다 누르는 일이 따로 있다
       // 누르면 판을 치우고 바로가기를 보인다. 바로가기가 있을 때 다시 누르면 지도만 남는다.
+      if (!$('pop').hidden) return closePop();
       const bare = document.body.classList.contains('mapping');
       if (!bare) { mapping(true); return dock(true); }
       if (nav || picking) {
@@ -300,7 +301,7 @@
       if (!sel?.place) select({ ...me, mine: true });
     } else {
       drawAreas();
-      if (sel.mine && Core.distance(sel, me) > MOVE_M) select({ ...me, mine: true });
+      if (sel?.mine && Core.distance(sel, me) > MOVE_M) select({ ...me, mine: true });
     }
   }
   function onPositionError(e) {
@@ -461,7 +462,7 @@
     cover();
   }
   // ── 바로가기: 지도를 누르면 어느 화면에서나 같은 자리에 나오는 한 줄. 지금 하는 일에 맞는 것만 보인다 ──
-  const ICON = { go: 'M4 20 20 12 4 4l3 8zM7 12h6', near: 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.8 12 21 12 21zM12 7v5M9.5 9.500h5', mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.500V21', set: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', list: 'M12 4 21 19H3zM12 10v4M12 16.500v.5', again: 'M6 20v-7a4 4 0 0 1 4-4h9M15 5l4 4-4 4M6 4v3', share: 'M12 15V4M8 7.5 12 4l4 3.500M5 12v8h14v-8', swap: 'M7 4v15M4 16l3 3 3-3M17 20V5M14 8l3-3 3 3', fuel: 'M5 20V5h8v15M4 20h10M5 10h8M13 9h3v7a1.8 1.8 0 0 0 3.600 0V9L17 6.5', stop: 'M6 6l12 12M18 6 6 18' };
+  const ICON = { go: 'M4 20 20 12 4 4l3 8zM7 12h6', near: 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.8 12 21 12 21zM12 7v5M9.5 9.500h5', mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.500V21', set: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', list: 'M12 4 21 19H3zM12 10v4M12 16.500v.5', again: 'M6 20v-7a4 4 0 0 1 4-4h9M15 5l4 4-4 4M6 4v3', share: 'M12 15V4M8 7.5 12 4l4 3.500M5 12v8h14v-8', swap: 'M7 4v15M4 16l3 3 3-3M17 20V5M14 8l3-3 3 3', fuel: 'M5 20V5h8v15M4 20h10M5 10h8M13 9h3v7a1.8 1.8 0 0 0 3.600 0V9L17 6.5', stop: 'M6 6l12 12M18 6 6 18', park: 'M4 4h16v16H4zM9.5 17V7.5h3.2a2.9 2.9 0 0 1 0 5.8H9.5', eta: 'M12 21a8.5 8.5 0 1 1 8.5-8.5M12 7.5v5l3.2 2M15 19h7M19 16l3 3-3 3' };
   const unfold = id => { mapping(false); sheet(true); setTimeout(() => $(id).scrollIntoView({ block: 'start' }), 60); };
   const DO = {
     go: ['길 찾기', () => { mapping(false); setTab('trip'); sheet(false); $('ask').focus(); }],
@@ -472,6 +473,8 @@
     again: ['다른 길', () => reset()],
     share: ['공유', () => share()],
     swap: ['걷기로', () => $('swap').click()],
+    park: ['주차장', () => parks()],
+    eta: ['도착 알림', () => arriving()],
     fuel: ['주유소', () => obey('근처 주유소 있어')],
     stop: ['안내 종료', () => pause()],
   };
@@ -479,7 +482,7 @@
     clearTimeout(calm);
     if (on) {
       const here = nav ? '' : document.body.dataset.tab === 'near' ? 'near' : 'go';
-      $('dock').replaceChildren(...(picking ? ['mic'] : nav?.live ? ['mic', 'list', 'again', 'fuel', 'stop'] : nav?.route ? ['list', 'again', 'share', 'swap', 'set'] : ['go', 'near', 'mic', 'set']).map(k => {
+      $('dock').replaceChildren(...(picking ? ['mic'] : nav?.live ? ['mic', 'list', 'again', nav.mode === 'car' && nav.route?.total - nav.along < 5000 ? 'park' : 'fuel', 'eta', 'stop'] : nav?.route ? ['list', 'again', ...(nav.mode === 'car' ? ['park'] : []), 'eta', 'share', 'swap', ...(nav.mode === 'car' ? [] : ['set'])] : ['go', 'near', 'mic', 'set']).map(k => {
         const b = el('button', { type: 'button', onclick: () => { if (k !== 'mic') dock(false); DO[k][1](); } }), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); path.setAttribute('d', ICON[k]); svg.append(path);
         b.dataset.do = k; if (k === here) b.setAttribute('aria-current', 'true');
@@ -495,7 +498,7 @@
   new MutationObserver(() => { const b = $('dock').querySelector('[data-do=mic]'); if (b) { b.lastChild.textContent = $('mic').textContent; b.ariaPressed = $('mic').ariaPressed; } }).observe($('mic'), { attributes: true, attributeFilter: ['aria-pressed'] });
   function rest() {
     if (!nav?.live || !nav.route) return;
-    if (picking || nav.choices || opened() || !$('card').hidden || !$('shareBox').hidden || $('mic').ariaPressed === 'true') calm = setTimeout(rest, 6000); else { mapping(true); dock(false); }
+    if (picking || nav.choices || opened() || !$('card').hidden || !$('shareBox').hidden || !$('pop').hidden || $('mic').ariaPressed === 'true') calm = setTimeout(rest, 6000); else { mapping(true); dock(false); }
   }
   document.querySelector('main').addEventListener('pointerdown', () => { if (nav?.live && !document.body.classList.contains('mapping')) { clearTimeout(calm); calm = setTimeout(rest, 12000); } });
   // 카드나 고를 것이 나오면 판을 보이고, 닫히면 다시 지도로 돌아간다
@@ -503,7 +506,7 @@
   function stage(name) {
     dock(false); mapping(!!(name && nav?.route));
     document.body.classList.remove('whole');
-    $('shareBox').hidden = true;
+    $('shareBox').hidden = true; closePop();
     document.body.dataset.nav = name;
     drawSpeed();
     $('go').hidden = name !== 'plan';
@@ -607,11 +610,11 @@
   const getRoute = async (...a) => (await getRoutes(...a))[0];
   const heading = () => nav?.live && nav.mode === 'car' && me?.speed > 3 ? me.dir : null;
   // live가 false면 살펴보기만 하고, '안내 시작'을 누르면 현재 위치를 따라간다.
-  async function startNav(to, { mode = 'car', from = null, live = true } = {}) {
+  async function startNav(to, { mode = 'car', from = null, live = true, then = null, promised = 0 } = {}) {
     closePicks(); asking++; going = false;
     stopNav();
-    remember(to);
-    const mine = nav = { to, from, mode, live, route: null, ctrl: new AbortController(), along: 0, spoken: -1, off: 0, follow: true, rerouted: 0 };
+    if (!then) remember(to); // 주차장은 지난 목적지에 남기지 않는다
+    const mine = nav = { then, promised, to, from, mode, live, route: null, ctrl: new AbortController(), along: 0, spoken: -1, off: 0, follow: true, rerouted: 0 };
     $('kakao').href = Core.carLinks(to).kakao;
     $('guide').hidden = false;
     $('guideStep').textContent = `${to.name} 길을 찾는 중…`;
@@ -695,11 +698,13 @@
     if (nav.off >= 3 && Date.now() - nav.rerouted > 20000) return reroute();
     if (nav.off) { if (nav.follow && !flight) map?.easeTo({ center: [me.lon, me.lat] }); return; }
     if (pr.left < (nav.mode === 'car' ? 40 : 20)) {
-      const name = nav.to.name;
+      const { to: { name }, then } = nav;
       stopNav();
+      if (then) pop(`${name}에 도착했습니다`, '', [{ label: `${then.name}까지 걸어가기`, go: () => startNav(then, { mode: 'walk' }) }]);
       return tell(`${name} 근처에 도착했습니다.`);
     }
     if (!flight) showStep(pr.along);
+    nearing(pr.left);
     label();
     findTown();
     const lead = turnLead();
@@ -816,7 +821,62 @@
   $('itsDrop').onclick = () => { itsKey = ''; try { localStorage.removeItem('nearby-its'); } catch {} drawIts('이 휴대폰에서 지웠습니다.'); };
   drawIts();
   const Trip = TripUI({ quiet: () => line.stop(), $, el, map, tell, mention, itsKey: () => itsKey, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), cover: () => cover(), prefs: () => mine });
-  const Place = Here.HereUI({ tell, getJSON, overpass, loadAddress, meters, state: () => ({ me, dir: me?.dir, live: nav?.live, route: nav?.live ? nav.route : null, along: nav?.along || 0 }) });
+  const Place = Here.HereUI({ tell, getJSON, overpass, loadAddress, meters, tiles: tilesNear, state: () => ({ me, dir: me?.dir, live: nav?.live, route: nav?.live ? nav.route : null, along: nav?.along || 0 }) });
+  // ── 아래에서 잠깐 올라오는 물음 판. 지도는 그대로 두고 고를 것만 보인다 ──
+  let popTimer = 0, popItems = [], popPins = [];
+  function closePop() { clearTimeout(popTimer); popItems = []; $('pop').hidden = true; for (const m of popPins) m.remove(); if (popPins.length && nav?.route && !nav.live) Trip.fit(nav.route); popPins = []; }
+  function pop(title, note, items, ms = 0, slim = false) {
+    closePop(); dock(false); popItems = items;
+    $('pop').className = slim ? 'slim' : ''; $('popTitle').textContent = title; $('popNote').textContent = note; $('popNote').hidden = !note;
+    $('popList').replaceChildren(...[...items, { label: '닫기', go() {}, quiet: true }].map((x, i) => { const b = el('button', { type: 'button', className: x.quiet ? 'quiet' : '', onclick: () => { closePop(); x.go(); } }, el('b', { textContent: x.label })); if (x.note) b.append(el('small', { textContent: x.note })); return b; }));
+    $('pop').hidden = false;
+    if (ms) popTimer = setTimeout(closePop, ms);
+  }
+  // ── 목적지 주차장 ──
+  let tileUrl = '';
+  async function tilesNear(p, radius, kind) {
+    tileUrl ||= (ready && poiSource && map.getSource(poiSource)?.tiles?.[0]) || (await getJSON('https://tiles.openfreemap.org/planet', {}, 10000)).tiles[0];
+    return Tiles.near(tileUrl, p, radius, kind, async u => { const r = await fetch(u, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error('타일 ' + r.status); return r.arrayBuffer(); });
+  }
+  async function parks(auto = false) {
+    if (!nav?.route || nav.mode !== 'car') return auto ? null : tell('먼저 자동차로 갈 곳을 정해 주세요.');
+    const was = nav, goal = was.then || was.to;
+    let list;
+    try { list = Here.parks(await tilesNear(goal, 800, 'parking'), 3, goal); } catch { return auto ? null : tell('주차장 자료를 받지 못했습니다. 잠시 후 다시 눌러 주세요.'); }
+    if (nav !== was || auto && !nav.live) return;
+    if (!list.length) return auto ? null : tell(`${goal.name} 800미터 안에 등록된 주차장이 없습니다.`);
+    const ride = p => { const { from, live, promised } = was; startNav({ name: p.name.replace('(이름 없음)', ''), lat: p.lat, lon: p.lon }, { mode: 'car', from, live, then: goal, promised }); };
+    // 달리는 중에는 지도를 가리지 않게 낮은 한 줄로
+    const slim = was.live;
+    pop(slim ? '주차장 · 요금과 빈자리는 현장 확인' : `${goal.name} 근처 주차장`, slim ? '' : '요금과 빈자리, 누구나 댈 수 있는지는 현장에서 확인하세요.', list.map((p, i) => slim ? { label: `${i + 1} · 도보 ${p.walk}분`, note: p.name.replace('(이름 없음)', ''), go: () => ride(p) } : { label: `${i + 1}  ${p.name}`, note: `걸어서 약 ${p.walk}분${p.open ? ' · 공영·유료' : ''}`, go: () => ride(p) }), auto ? 25000 : 0, slim);
+    if (map) {
+      popPins = list.map((p, i) => new maplibregl.Marker({ element: el('div', { className: 'pnum', textContent: i + 1 }) }).setLngLat([p.lon, p.lat]).addTo(map));
+      const b = new maplibregl.LngLatBounds([goal.lon, goal.lat], [goal.lon, goal.lat]); for (const p of list) b.extend([p.lon, p.lat]);
+      if (!was.live) map.fitBounds(b, { padding: { top: 110, left: 60, right: 60, bottom: $('pop').offsetHeight + 50 }, maxZoom: 16.5, pitch: 0, bearing: 0, duration: 900 });
+    }
+    const first = list[0];
+    speak(`${goal.name} 근처 주차장입니다. 1번 ${first.name.replace('(이름 없음)', '')}, 걸어서 ${first.walk}분입니다. 번호로 고르세요.`, was.live);
+  }
+  // ── 도착 알림: 언제 도착하는지 한 번에 보낸다. 위치나 경로 링크는 넣지 않는다 ──
+  const clock = t => new Date(t).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+  const etaOf = n => Date.now() + n.route.duration * (n.route.total - (n.live ? n.along : 0)) / n.route.total * 1000;
+  async function arriving(asked = true) {
+    if (!nav?.route) return tell('먼저 갈 곳을 정해 주세요.');
+    const mine = nav, at = etaOf(mine), name = (mine.then || mine.to).name, again = mine.promised;
+    const text = `${again ? '조금 늦어져요. ' : mine.live ? '가는 중이에요. ' : '지금 출발해요. '}${name}에 ${clock(at)}쯤 도착할 것 같아요.${mine.live ? ` 남은 거리는 ${TripCore.len(mine.route.total - mine.along)}예요.` : ''}${mine.mode === 'car' ? '\n(차가 막히면 더 걸릴 수 있어요)' : ''}`;
+    const sent = () => { mine.promised = at; };
+    if (navigator.share && asked) {
+      try { await navigator.share({ text }); return sent(); } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    // 말로 부탁했거나 공유 창을 못 여는 기기: 누를 단추를 내놓는다
+    pop('도착 알림', text, navigator.share ? [{ label: '보내기', go: () => arriving() }] : [{ label: '복사하기', go: () => navigator.clipboard.writeText(text).then(() => { sent(); show('복사했습니다. 카톡에 붙여 넣으세요.'); }, () => show(text)) }]);
+  }
+  // 목적지에 가까워지면 주차장을 한 번만 권하고, 알려 둔 시간보다 많이 늦으면 다시 알릴지 묻는다
+  function nearing(left) {
+    if (nav.mode === 'car' && !nav.then && !nav.parked && left < 1500 && nav.route.total > 3000) { nav.parked = true; if (!BASE.includes(nav.to.name) && !/주차/.test(nav.to.name)) parks(true); }
+    const late = nav.promised ? Math.round((etaOf(nav) - nav.promised) / 60000) : 0;
+    if (late >= 10 && $('pop').hidden && !(nav.lateAsked >= late - 9)) { nav.lateAsked = late; pop(`알린 시간보다 ${late}분 늦어집니다`, '', [{ label: '다시 알리기', go: () => arriving() }], 25000); }
+  }
   async function goLive() {
     if (!nav?.route || nav.live) return;
     closeChoices();
@@ -947,10 +1007,11 @@
   }
   $('stop').onclick = pause;
   // 뒤로: 지금 열린 것 하나만 닫는다. 화면의 ‹ 단추와 휴대폰의 뒤로 가기가 같은 일을 한다.
-  const place = () => document.body.classList.contains('mapping') && (!nav?.route || picking || document.body.classList.contains('touring')) ? 'map' : picking || going ? 'picks' : !$('shareBox').hidden ? 'share' : document.body.classList.contains('whole') ? 'whole' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.route && !document.body.classList.contains('mapping') ? 'menu' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
+  const place = () => document.body.classList.contains('mapping') && (!nav?.route || picking || document.body.classList.contains('touring')) ? 'map' : picking || going ? 'picks' : !$('shareBox').hidden ? 'share' : !$('pop').hidden ? 'pop' : document.body.classList.contains('whole') ? 'whole' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.route && !document.body.classList.contains('mapping') ? 'menu' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
   function goBack() {
     const at = place();
-    if (at === 'map') mapping(false);
+    if (at === 'pop') closePop();
+    else if (at === 'map') mapping(false);
     else if (at === 'menu') mapping(true);
     else if (at === 'picks') { if (picking) $('picksClose').click(); else { asking++; going = false; } } // 고른 뒤 다음 것을 찾는 중이면 그만둔다
     else if (at === 'whole') { document.body.classList.remove('whole'); if (nav?.route) Trip.fit(nav.route); }
@@ -973,7 +1034,7 @@
   addEventListener('popstate', () => { if (place()) { goBack(); settle(); } });
   const watcher = new MutationObserver(settle);
   watcher.observe(document.body, { attributes: true, attributeFilter: ['data-nav', 'data-sheet', 'data-tab', 'class'] });
-  for (const id of ['card', 'shareBox']) watcher.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
+  for (const id of ['card', 'shareBox', 'pop']) watcher.observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   const here = () => sel.place || { lat: sel.lat, lon: sel.lon, name: $('place').textContent };
   // 경로 공유: 내 현재 위치는 넣지 않는다. 집·회사가 들어가면 한 번 더 눌러야 보낸다.
   // 공유 판: 그림(계획 화면에서만)과 링크. 공유 창은 누른 직후에만 열리므로 그림은 판을 열 때 미리 만든다.
@@ -1141,7 +1202,10 @@
     if (/(목소리|보이스|음성).*(받|다운|내려)/.test(text)) return offerVoice();
     if (/계속\s?(들어|듣고|듣기)/.test(text)) return always(!/꺼|그만|하지\s?마/.test(text));
     if (/그만\s?(들어|듣)|듣지\s?마/.test(text)) return always(false);
+    if (/도착\s?(알림|알리)|도착\s?(시간|예정).*(보내|공유|전송)|늦는다고/.test(text)) return arriving(false);
+    if (/주차/.test(text) && nav?.route && nav.mode === 'car' && !/근처|여기|주변/.test(text.replace(/목적지\s?(근처|주변)/, ''))) return parks();
     const c = Core.command(text), center = map?.getCenter();
+    if (c.type === 'pick' && !$('pop').hidden && popItems[c.n]) { const x = popItems[c.n]; closePop(); return x.go(); }
     const from = me || sel || (center ? { lat: center.lat, lon: center.lng } : { lat: 37.5663, lon: 126.9779 });
     const places = [...data, ...tilePlaces()];
     const ride = c.carplay ? drive : p => startNav(p, { mode: c.walk ? 'walk' : 'car' });

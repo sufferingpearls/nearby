@@ -36,7 +36,18 @@
     return list.sort((a, b) => a.d - b.d)[0] || null;
   }
 
-  function HereUI({ tell, getJSON, overpass, loadAddress, meters, state }) {
+  // 목적지 가까이 차를 댈 곳. 이름 있는 공영·환승 주차장을 먼저, 남의 전용 주차장은 뺀다.
+  function parks(list, n = 3, goal = null) {
+    const open = /공영|환승|공용|노상|유료|주차타워|주차빌딩/, shut = /전용|직원|거주자|입주|교직원|관계자|아파트|화물|버스/, out = [];
+    const name = p => !p.name ? `${goal ? ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(C.bearing(goal, p) / 45) % 8] + '쪽 ' : ''}주차장(이름 없음)` : /주차/.test(p.name) ? p.name : p.name + ' 주차장';
+    for (const p of list.filter(p => !shut.test(p.name)).map(p => ({ ...p, cost: p.d - (open.test(p.name) ? 250 : 0) - (p.name ? 150 : 0) })).sort((a, b) => a.cost - b.cost)) {
+      if (out.length >= n) break;
+      if (!out.some(o => C.distance(o, p) < 40 || p.name && o.raw === p.name)) out.push({ name: name(p), raw: p.name, lat: p.lat, lon: p.lon, d: p.d, walk: Math.max(1, Math.round(p.d * 1.3 / 67)), open: open.test(p.name) });
+    }
+    return out;
+  }
+
+  function HereUI({ tiles, tell, getJSON, overpass, loadAddress, meters, state }) {
     let told = new Set(), spot = null, seq = 0;
     const josa = (w, a, b) => { const c = w.charCodeAt(w.length - 1); return w + (c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? a : b); };
     // 늦게 온 답이 새 질문을 덮지 않게 한다.
@@ -68,7 +79,11 @@
       return `${p.name}. ${p.text} 위키백과 내용입니다.`;
     }, '위키백과에 연결하지 못했습니다.');
     const find = kind => run(async (signal, { me, dir, route, along }) => {
-      const [, tag, far] = FACILITY[kind], json = await overpass(`[out:json][timeout:15];nwr${tag}(around:${far},${me.lat.toFixed(4)},${me.lon.toFixed(4)});out center tags 200;`, signal, 15000);
+      const [, tag, far] = FACILITY[kind], sub = tag.match(/="(\w+)"/)?.[1];
+      const ask = overpass(`[out:json][timeout:15];nwr${tag}(around:${far},${me.lat.toFixed(4)},${me.lon.toFixed(4)});out center tags 200;`, signal, 15000);
+      // 검색 서버가 3초 안에 답하지 않으면 지도 타일에 있는 것(2km 안)으로 먼저 답한다. 타일에도 없으면 서버를 마저 기다린다.
+      const near = sub && tiles && new Promise(r => setTimeout(r, 3000)).then(() => tiles(me, Math.min(far, 2000), sub)).then(list => list.length ? { elements: list.map(q => ({ lat: q.lat, lon: q.lon, tags: { name: q.name } })) } : ask, () => ask);
+      const json = await (near ? Promise.race([ask.catch(() => near), near]) : ask);
       const p = pickSpot(json, me, route, along);
       if (!p) return `${meters(far)} 안에서 ${josa(kind, '을', '를')} 찾지 못했습니다.`;
       spot = { name: p.name || kind, lat: p.lat, lon: p.lon };
@@ -77,6 +92,6 @@
     }, `${kind} 자료를 받지 못했습니다. 잠시 후 다시 물어봐 주세요.`);
     return { where, story, topic, find, spot: () => spot };
   }
-  const api = { HereUI, facility, side, brief, sights, pickSpot };
+  const api = { parks, HereUI, facility, side, brief, sights, pickSpot };
   if (typeof module !== 'undefined') module.exports = api; else Object.assign(root, { Here: api });
 })(this);

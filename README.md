@@ -22,7 +22,7 @@
 휴대폰: https://sufferingpearls.github.io/nearby/ (GitHub Pages). `index.html`을 파일로 직접 열면 지도가 막힐 수 있다.
 
 ## 테스트
-    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js && node test/ears.test.js && node test/natural.test.js
+    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js && node test/ears.test.js && node test/tiles.test.js && node test/natural.test.js
 
 ## 공공자료 연결
 1. 사고다발지 이력: [전국교통사고다발지역표준데이터](https://www.data.go.kr/data/15029185/standard.do)의 CSV를 받아 `node tools/build-data.mjs 파일.csv`. 또는 같은 페이지에서 활용신청한 인증키를 저장소 비밀값 `DATA_GO_KR_KEY`로 넣고 Actions의 "사고다발지 이력"을 실행한다.
@@ -121,3 +121,7 @@
 ## 브리핑에 담는 것
 
 실시간 사고·공사, 빠지고 들어가고 갈라지는 곳, 위험한 곳(사고다발지 등), 다리·터널 같은 큰 이정표를 지나는 순서대로 본다. 짧은 길은 5곳, 긴 길은 11곳까지이고 '자세히 말하기'를 켜면 16곳까지다. 다리와 터널은 경로의 도로 이름에서, 사거리와 나들목 이름은 공용 지도 서버가 답할 때만 덧붙인다. 실시간 자료를 받지 못했으면 그렇다고 말한다.
+
+## 목적지 주차장과 도착 알림
+
+주차장은 배경 지도 타일(OpenStreetMap)에서 목적지 800미터 안의 것을 찾아 세 곳을 보인다(`tiles.js`). 고르면 그곳으로 안내하고, 도착하면 원래 목적지까지 걷는 길을 잇는다. 도착 1.5킬로미터 앞에서 한 번만 권한다. 요금, 빈자리, 이용 자격은 자료에 없다. '도착 알림'은 도착 예정 시각만 글로 보내며 위치나 링크는 넣지 않는다. 실시간 위치 공유가 아니다. 알린 시각보다 10분 넘게 늦어지면 다시 알릴지 묻는다.
