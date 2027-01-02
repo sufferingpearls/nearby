@@ -38,15 +38,18 @@
     map.on('dragstart', () => { if (nav) { nav.follow = false; stopPreview(); } });
     map.on('click', e => {
       if (e.originalEvent.target !== map.getCanvas()) return; // 표식은 저마다 누르는 일이 따로 있다
-      // 언제든 첫 번째는 지도만 보기. 그 상태에서 누르면 돌아오고, 표지나 건물을 눌렀으면 그 설명을 연다.
-      if (!document.body.classList.contains('mapping')) return mapping(true);
-      mapping(false);
+      // 누르면 판을 치우고 바로가기를 보인다. 바로가기가 있을 때 다시 누르면 지도만 남는다.
+      const bare = document.body.classList.contains('mapping');
+      if (!bare) { mapping(true); return dock(true); }
       if (nav || picking) {
         const hit = nav && ready && map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ['r-warn'] })[0];
-        return hit && Trip.open(hit.properties.id);
+        if (hit) { dock(false); mapping(false); return Trip.open(hit.properties.id); }
+        return dock($('dock').hidden);
       }
-      // 기울어진 화면에서는 건물 벽을 누르면 그 뒤쪽 땅의 좌표가 나온다. 건물을 맞혔으면 그 건물의 위치를 쓴다.
+      // 건물을 누르면 그곳의 정보. 기울어진 화면에서 벽을 누르면 그 뒤쪽 땅의 좌표가 나오므로 건물의 위치를 쓴다.
       const hit = ready && !flat && map.getLayer('solid') ? map.queryRenderedFeatures(e.point, { layers: ['solid'] })[0] : null;
+      if (!hit && !flat) return dock($('dock').hidden);
+      mapping(false);
       const at = hit ? Core.middle(hit.geometry) : { lat: e.lngLat.lat, lon: e.lngLat.wrap().lng };
       select(at, { pan: false, shape: hit && { type: 'Feature', geometry: hit.geometry, properties: hit.properties } });
     });
@@ -394,6 +397,7 @@
     $('more').ariaExpanded = String(open);
     document.querySelector('main').scrollTop = 0;
     label();
+    if (!open && nav?.route && !nav.choices && !picking) mapping(true); // 경로가 있으면 판을 접은 모습은 지도다
   }
   // 지금 지나는 동네. 공용 주소 서버라 꽤 움직였을 때만 드물게 묻고, 오래된 이름은 숨긴다.
   let town = null, townAsk = 0;
@@ -448,22 +452,56 @@
     clearTimeout(calm);
     if (!on && nav?.live && nav.route) calm = setTimeout(rest, 12000); // 안내 중에 펼친 판은 건드리지 않으면 저절로 접힌다
     if (document.body.classList.contains('mapping') === on) return;
-    if (on) { document.activeElement?.blur?.(); sheet(false); document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); }
     document.body.classList.toggle('mapping', on);
+    if (!on) dock(false);
+    if (on) { document.activeElement?.blur?.(); sheet(false); document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); }
     clearTimeout(hint); $('hint').hidden = !on || !!nav && hints++ > 2;
-    $('hint').textContent = nav ? '지도를 누르면 메뉴가 나옵니다' : '한 번 더 누르면 돌아옵니다';
+    $('hint').textContent = nav ? '지도를 누르면 메뉴가 나옵니다' : '건물을 누르면 그곳의 정보가 나옵니다';
     if (on) hint = setTimeout(() => { $('hint').hidden = true; }, 3000);
     cover();
   }
+  // ── 바로가기: 지도를 누르면 어느 화면에서나 같은 자리에 나오는 한 줄. 지금 하는 일에 맞는 것만 보인다 ──
+  const ICON = { go: 'M4 20 20 12 4 4l3 8zM7 12h6', near: 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.8 12 21 12 21zM12 7v5M9.5 9.500h5', mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.500V21', set: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', list: 'M12 4 21 19H3zM12 10v4M12 16.500v.5', again: 'M6 20v-7a4 4 0 0 1 4-4h9M15 5l4 4-4 4M6 4v3', share: 'M12 15V4M8 7.5 12 4l4 3.500M5 12v8h14v-8', swap: 'M7 4v15M4 16l3 3 3-3M17 20V5M14 8l3-3 3 3', fuel: 'M5 20V5h8v15M4 20h10M5 10h8M13 9h3v7a1.8 1.8 0 0 0 3.600 0V9L17 6.5', stop: 'M6 6l12 12M18 6 6 18' };
+  const unfold = id => { mapping(false); sheet(true); setTimeout(() => $(id).scrollIntoView({ block: 'start' }), 60); };
+  const DO = {
+    go: ['길 찾기', () => { mapping(false); setTab('trip'); sheet(false); $('ask').focus(); }],
+    near: ['주변', () => { mapping(false); setTab('near'); sheet(true); if (!sel) locate(); }],
+    mic: ['말하기', () => $('mic').click()],
+    set: ['설정', () => { if (!nav) setTab('trip'); $('about').open = true; unfold('about'); }],
+    list: ['주의할 곳', () => unfold(nav?.live ? 'ahead' : 'brief')],
+    again: ['다른 길', () => reset()],
+    share: ['공유', () => share()],
+    swap: ['걷기로', () => $('swap').click()],
+    fuel: ['주유소', () => obey('근처 주유소 있어')],
+    stop: ['안내 종료', () => pause()],
+  };
+  function dock(on) {
+    clearTimeout(calm);
+    if (on) {
+      const here = nav ? '' : document.body.dataset.tab === 'near' ? 'near' : 'go';
+      $('dock').replaceChildren(...(picking ? ['mic'] : nav?.live ? ['mic', 'list', 'again', 'fuel', 'stop'] : nav?.route ? ['list', 'again', 'share', 'swap', 'set'] : ['go', 'near', 'mic', 'set']).map(k => {
+        const b = el('button', { type: 'button', onclick: () => { if (k !== 'mic') dock(false); DO[k][1](); } }), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); path.setAttribute('d', ICON[k]); svg.append(path);
+        b.dataset.do = k; if (k === here) b.setAttribute('aria-current', 'true');
+        b.append(svg, el('span', { textContent: k === 'mic' ? $('mic').textContent : k === 'swap' && nav.mode === 'walk' ? '자동차로' : DO[k][0] })); return b;
+      }));
+      $('hint').hidden = true;
+      if (nav?.live) calm = setTimeout(rest, 12000);
+    }
+    $('dock').hidden = !on; document.body.classList.toggle('docked', on);
+    cover();
+    if (on && nav?.route && !nav.live && !document.body.classList.contains('touring')) Trip.fit(nav.route);
+  }
+  new MutationObserver(() => { const b = $('dock').querySelector('[data-do=mic]'); if (b) { b.lastChild.textContent = $('mic').textContent; b.ariaPressed = $('mic').ariaPressed; } }).observe($('mic'), { attributes: true, attributeFilter: ['aria-pressed'] });
   function rest() {
     if (!nav?.live || !nav.route) return;
-    if (picking || nav.choices || opened() || !$('card').hidden || !$('shareBox').hidden || $('mic').ariaPressed === 'true') calm = setTimeout(rest, 6000); else mapping(true);
+    if (picking || nav.choices || opened() || !$('card').hidden || !$('shareBox').hidden || $('mic').ariaPressed === 'true') calm = setTimeout(rest, 6000); else { mapping(true); dock(false); }
   }
   document.querySelector('main').addEventListener('pointerdown', () => { if (nav?.live && !document.body.classList.contains('mapping')) { clearTimeout(calm); calm = setTimeout(rest, 12000); } });
   // 카드나 고를 것이 나오면 판을 보이고, 닫히면 다시 지도로 돌아간다
   for (const id of ['card', 'shareBox', 'routes']) new MutationObserver(() => { if (!$(id).hidden) mapping(false); else if (nav?.route && !picking && ['card', 'shareBox', 'routes'].every(k => $(k).hidden)) mapping(true); }).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
   function stage(name) {
-    mapping(!!(name && nav?.route));
+    dock(false); mapping(!!(name && nav?.route));
     document.body.classList.remove('whole');
     $('shareBox').hidden = true;
     document.body.dataset.nav = name;
@@ -1053,7 +1091,7 @@
   const wide = matchMedia('(min-width:800px)');
   let padding = false;
   function cover() {
-    const bare = document.body.classList.contains('mapping'), h = bare && document.body.dataset.nav !== 'plan' || document.body.dataset.nav === 'live' && !opened() && !picking ? 0 : document.querySelector('main').offsetHeight || $('card').offsetHeight;
+    const bare = document.body.classList.contains('mapping'), h = bare && document.body.dataset.nav !== 'plan' || document.body.dataset.nav === 'live' && !opened() && !picking ? 0 : (document.querySelector('main').offsetHeight || $('card').offsetHeight) + (nav && !$('dock').hidden ? 84 : 0);
     document.documentElement.style.setProperty('--sheet', wide.matches || !h ? '0px' : h + 10 + 'px');
     const pad = wide.matches && !bare ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom: Math.min(h, innerHeight * .68), left: 0, top: 0, right: 0 }, was = map?.getPadding();
     if (!map || (was.left === pad.left && was.bottom === pad.bottom)) return;
