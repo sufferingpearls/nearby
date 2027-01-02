@@ -388,8 +388,7 @@
   function sayTown(ahead) {
     if (!news) return;
     if (!mine.sayTown || Date.now() - news.at > 30000) { news = null; return; }
-    const s = window.speechSynthesis;
-    if (ahead < Math.max(250, (me?.speed || 0) * 18) || s?.speaking || s?.pending || $('mic').ariaPressed === 'true' || document.body.classList.contains('touring')) return;
+    if (ahead < Math.max(250, (me?.speed || 0) * 18) || line.busy() || $('mic').ariaPressed === 'true' || document.body.classList.contains('touring')) return;
     const [big, small] = news.name.split(' ');
     speak(`이제 ${small && news.from.split(' ')[0] === big ? small : news.name}입니다.`, true);
     said.set(news.name, Date.now()); news = null;
@@ -439,11 +438,11 @@
   const mins = s => { const m = Math.max(1, Math.round(s / 60)), h = Math.floor(m / 60); return h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`; };
   // 한 문장씩 나눠 말해 문장 사이에 숨을 두고, 묻거나 경고하는 문장은 조금 천천히 말한다.
   const voice = () => { const list = Core.voices(window.speechSynthesis?.getVoices() || []); return list.find(v => v.voiceURI === mine.voice) || list[0]; };
-  const utter = text => (Core.spoken(text).match(/[^.!?]+(?:\.\d[^.!?]*)*[.!?]*/g) || [text]).map(t => t.trim()).filter(Boolean).map(t => Object.assign(new SpeechSynthesisUtterance(t), { lang: 'ko-KR', voice: voice() || null, rate: (/조심|살피|확인|주의|경고|사고/.test(t) ? .95 : 1.03) * mine.rate, volume: mine.volume, pitch: 1 }));
+  const utter = text => (Core.spoken(text).match(/[^.!?]+(?:\.\d[^.!?]*)*[.!?]*/g) || [text]).map(t => t.trim()).filter(Boolean).map(t => Object.assign(new SpeechSynthesisUtterance(t), { lang: 'ko-KR', voice: voice() || null, rate: (/조심|살피|확인|주의|경고|사고/.test(t) ? .93 : 1) * mine.rate, volume: mine.volume, pitch: 1 }));
+  const line = window.speechSynthesis ? VoiceLine(speechSynthesis) : { say() {}, stop() {}, busy: () => false };
   function speak(text, queue = false) {
     if (!sound || !window.speechSynthesis) return;
-    if (!queue) speechSynthesis.cancel(); // queue: 앞 안내를 끊지 않고 이어서 말한다
-    for (const u of utter(text)) speechSynthesis.speak(u);
+    line.say(utter(text), { cut: !queue, urgent: queue === 'first' }); // queue: 앞 안내를 끊지 않고 이어서, 'first'면 지금 문장 다음에 바로
   }
   const show = text => { clearTimeout(hush); $('reply').textContent = text; $('reply').hidden = !text; hush = setTimeout(() => { $('reply').hidden = true; }, 15000); };
   const tell = (text, queue) => { show(text); if (text) speak(text, queue); };
@@ -583,7 +582,7 @@
     findTown();
     const lead = nav.mode === 'car' ? Math.max(120, Math.min(400, me.speed * 10)) * (mine.beginner ? 1.6 : 1) : 40;
     const s = route.steps[pr.next];
-    if (s.at - pr.along < lead && nav.spoken !== pr.next) { nav.spoken = pr.next; if (pr.next < route.steps.length - 1) tell(`${meters(s.at - pr.along)} 앞에서 ${s.say}`, true); }
+    if (s.at - pr.along < lead && nav.spoken !== pr.next) { nav.spoken = pr.next; if (pr.next < route.steps.length - 1) tell(`${meters(s.at - pr.along)} 앞에서, ${s.say}`, 'first'); }
     sayTown(s.at - pr.along);
     Trip.move(pr.along, me.speed);
     drawRoute();
@@ -673,14 +672,9 @@
   const speech = text => new Promise(done => {
     if ($('card').hidden) show(text); // 카드가 떠 있으면 같은 글을 두 번 보이지 않는다
     if (!sound || !window.speechSynthesis) return setTimeout(done, Math.max(3500, text.length * 90));
-    speechSynthesis.cancel();
-    speechSynthesis.cancel();
-    const list = utter(text), u = list[list.length - 1];
-    u.onend = u.onerror = done;
-    for (const x of list) speechSynthesis.speak(x);
-    setTimeout(done, 4000 + text.length * 220);
+    line.say(utter(text), { cut: true, done: () => setTimeout(done, 700) }); // 다음 장면으로 넘어가기 전에도 한숨 쉰다
   });
-  const Trip = TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), cover: () => cover(), prefs: () => mine });
+  const Trip = TripUI({ quiet: () => line.stop(), $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), cover: () => cover(), prefs: () => mine });
   const Place = Here.HereUI({ tell, getJSON, overpass, loadAddress, meters, state: () => ({ me, dir: me?.dir, live: nav?.live, route: nav?.live ? nav.route : null, along: nav?.along || 0 }) });
   async function goLive() {
     if (!nav?.route || nav.live) return;
@@ -736,10 +730,10 @@
   function pickPlace(n) {
     const p = picking?.list[n];
     if (!p) return tell('그 번호는 없습니다.');
-    window.speechSynthesis?.cancel();
+    line.stop();
     closePicks(p);
   }
-  $('picksClose').onclick = () => { window.speechSynthesis?.cancel(); closePicks(); };
+  $('picksClose').onclick = () => { line.stop(); closePicks(); };
   let searched = 0;
   async function search(text) {
     const wait = searched + 1100 - Date.now(); // 주소 서버는 1초에 한 번만
@@ -820,7 +814,7 @@
     else if (at === 'card') $('cardClose').click();
     else if (at === 'sheet') sheet(false);
     else if (at === 'live') pause();
-    else if (at === 'plan') { stopNav(); if (me) map?.easeTo({ center: [me.lon, me.lat], zoom: 16, pitch: 50 }); $('tripFound').hidden = true; show(''); window.speechSynthesis?.cancel(); }
+    else if (at === 'plan') { stopNav(); if (me) map?.easeTo({ center: [me.lon, me.lat], zoom: 16, pitch: 50 }); $('tripFound').hidden = true; show(''); line.stop(); }
     else if (at === 'near') setTab('trip');
   }
   $('back').onclick = goBack;
@@ -964,7 +958,7 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
   $('about').addEventListener('toggle', countPhotos);
   $('dropPhotos').onclick = () => Trip.photoBox.clear().then(countPhotos);
   $('forget').onclick = () => { $('tripTo').value = ''; mine.recent = []; mine.trouble = []; keep(); drawMine(); };
-  $('sound').onclick = () => { sound = !sound; $('sound').ariaPressed = String(sound); $('sound').textContent = sound ? '소리 켬' : '소리 끔'; if (!sound) window.speechSynthesis?.cancel(); };
+  $('sound').onclick = () => { sound = !sound; $('sound').ariaPressed = String(sound); $('sound').textContent = sound ? '소리 켬' : '소리 끔'; if (!sound) line.stop(); };
 
   // ── 말로 하기 ──
   function drive(p) {
@@ -1041,7 +1035,7 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
   $('mic').onclick = () => {
     if (!Recognition) return tell('이 브라우저는 음성 인식을 지원하지 않습니다. 목적지를 글로 적어 주세요.');
     if (hearing) return hearing.stop();
-    window.speechSynthesis?.cancel(); // 안내 음성을 알아듣지 않게
+    line.stop(); // 안내 음성을 알아듣지 않게
     const r = hearing = Object.assign(new Recognition(), { lang: 'ko-KR', interimResults: true });
     let text = '', error = '';
     r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(''); $('ask').value = text; };

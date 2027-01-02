@@ -22,7 +22,7 @@
 휴대폰: https://sufferingpearls.github.io/nearby/ (GitHub Pages). `index.html`을 파일로 직접 열면 지도가 막힐 수 있다.
 
 ## 테스트
-    node test/core.test.js && node test/trip.test.mjs
+    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js
 
 ## 공공자료 연결
 1. 사고다발지 이력: [전국교통사고다발지역표준데이터](https://www.data.go.kr/data/15029185/standard.do)의 CSV를 받아 `node tools/build-data.mjs 파일.csv`. 또는 같은 페이지에서 활용신청한 인증키를 저장소 비밀값 `DATA_GO_KR_KEY`로 넣고 Actions의 "사고다발지 이력"을 실행한다.
@@ -89,3 +89,7 @@
 - 높이가 등록되지 않은 건물은 낮은 상자로 보인다. 실제 외벽 사진이나 지형 높낮이는 표현하지 않는다.
 - 국내 상호는 카카오·네이버 지도보다 적게 등록되어 있다. 영업 여부는 판정하지 않는다.
 - 좌표는 위 서비스로 전송되며 앱에는 저장하지 않는다. 길찾기를 누르면 카카오맵이 열린다.
+
+## 말하는 차례
+
+`voice.js`가 문장 사이에 0.55초, 서로 다른 안내 사이에 1초를 쉰다. 회전 안내는 기다리는 다른 말보다 먼저 나온다.

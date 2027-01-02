@@ -1,5 +1,5 @@
 // 경로 브리핑 화면: 자료 모으기, 3D로 미리 둘러보기, 이동 중 접근 경고, 사진, 통계
-function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, cover, onTour, onDraw, prefs }) {
+function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mins, cover, onTour, onDraw, prefs }) {
   const T = TripCore, CHUNK = 10000, FIRST = 30000;
   const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/';
   const FOCUS = { '차로 변경': /차로 변경|진출입|합류/, '유턴·P턴': /유턴|P턴/, 사고다발지: /사고다발지/, '학교 주변': /학교|어린이/, 방지턱: /방지턱|노면|비포장/, 공사: /공사/, '단속 카메라': /단속/ };
@@ -200,12 +200,12 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, cov
   const missed = c => Object.entries(c.state).filter(([, s]) => /전$|못함|않음/.test(s)).map(([k]) => k);
   function summary() {
     const { route, items, mode, weather: w } = cur, n = l => items.filter(i => i.level === l).length;
-    const kinds = l => T.counts(items.filter(i => i.level === l).map(i => ({ ...i, count: 1 }))).slice(0, 3).map(([k, c]) => `${k} ${c}곳`).join(', ');
-    const part = (name, l) => `${name} ${n(l)}곳${n(l) ? `(${kinds(l)})` : ''}`;
+    const kinds = l => { const all = T.counts(items.filter(i => i.level === l).map(i => ({ ...i, count: 1 }))); return all.slice(0, 3).map(([k, c]) => `${k} ${c}곳`).join(', ') + (all.length > 3 ? ' 등' : ''); };
+    const part = (name, l) => n(l) ? `${name} ${n(l)}곳 있습니다. ${kinds(l)}입니다` : ''; // 없는 것은 말하지 않는다
     const gaps = missed(cur);
     return [`${mode === 'car' ? '차로' : '걸어서'} ${meters(route.total)}, 약 ${mins(route.duration)}입니다${mode === 'car' ? '. 교통 체증은 반영되지 않았습니다' : ''}`,
       w?.warn.length ? w.warn.join('. ') : '',
-      items.length ? `${part('경고', 3)}, ${part('주의', 2)}이 있습니다` : '확인된 자료에는 위험 지점이 없습니다',
+      [part('위험한 곳이', 3), part('주의할 곳이', 2)].filter(Boolean).join('. ') || '확인된 자료에는 주의할 곳이 없습니다',
       gaps.length ? `${gaps.join(', ')} 자료는 확인하지 못했습니다` : ''].filter(Boolean).join('. ') + '.';
   }
   function draw() {
@@ -390,7 +390,7 @@ function TripUI({ $, el, map, tell, speech, getJSON, overpass, meters, mins, cov
     whole(cur.route, 900);
     if (cur.nav.live && !tour) { const c = cur; back = setTimeout(() => { if (cur === c && !tour && c.nav.live && !c.nav.follow) $('follow').click(); }, 12000); }
   }
-  function stopTour() { const on = tour; tour = null; on?.go?.(); ghost?.remove(); ring?.remove(); if (on) { map?.stop(); onTour(null); } if (on) window.speechSynthesis?.cancel(); $('tour').hidden = true; $('card').hidden = true; }
+  function stopTour() { const on = tour; tour = null; on?.go?.(); ghost?.remove(); ring?.remove(); if (on) { map?.stop(); onTour(null); } if (on) quiet(); $('tour').hidden = true; $('card').hidden = true; }
   const jump = d => { if (tour) { tour.at = Math.max(0, tour.at + d); tour.moved = true; tour.go?.(); } };
 
   // ── 이동 중: 다가오는 위험을 속도에 맞춰 미리 알린다 ──
