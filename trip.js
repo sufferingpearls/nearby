@@ -19,6 +19,8 @@ function TripUI({ $, el, map, tell, mention, itsKey, speech, quiet, getJSON, ove
     add(c, T.moves(route, mode));
     add(c, T.troubles(prefs().trouble, route));
     $('brief').hidden = false;
+    c.marks = T.marks(route);
+    if (mode === 'car') overpass(T.markQuery(route), signal).then(j => { c.marks = T.marks(route, j); }).catch(() => {}); // 사거리·나들목 이름은 덤이다. 없어도 브리핑은 된다
     c.ready = Promise.all([
       safe('길 위 시설', hazards(c, along).then(async s => {
         // 브리핑을 위해 앞 30km까지는 이어서 받는다. 중간에 막히면 받은 데까지만 쓴다.
@@ -264,7 +266,7 @@ function TripUI({ $, el, map, tell, mention, itsKey, speech, quiet, getJSON, ove
     const box = el('div', { className: 'shot' });
     $('card').hidden = false;
     const turn = i.move && c_step(i);
-    $('cardBody').replaceChildren(el('div', { className: 'head' }, turn ? el('span', { className: 'tile' }, RouteMap.arrow(turn)) : badge(i), el('div', {}, el('b', { textContent: i.title }), el('small', { textContent: `${step}출발 후 ${T.len(i.along)}` }))), el('p', { textContent: i.text }), box);
+    $('cardBody').replaceChildren(el('div', { className: 'head' }, turn ? el('span', { className: 'tile' }, turn.tricky || turn.type === 'merge' ? RouteMap.junction(turn, Core.branches(turn.fork)) : RouteMap.arrow(turn)) : i.landmark ? el('span', { className: 'tile' }, RouteMap.mark(i.kind)) : badge(i), el('div', {}, el('b', { textContent: i.title }), el('small', { textContent: `${step}${i.along < 100 ? '출발 지점' : '출발 후 ' + T.len(i.along)}` }))), el('p', { textContent: i.text }), box);
     showPhoto(i, box);
   }
 
@@ -346,10 +348,24 @@ function TripUI({ $, el, map, tell, mention, itsKey, speech, quiet, getJSON, ove
     await animate(me, turn, 6500, t => { const at = T.approach(stop, lead, t); map.jumpTo(place(c, at, 16.9 + .45 * t, toward(at, .06))); me.pos = at; });
   }
   const overview = c => { ghost?.remove(); ring?.remove(); whole(c.route, 1400, 20); };
-  // 짧게 말하기(기본)에서는 가장 중요한 세 곳만 한 문장씩 말한다. 나머지는 화면의 목록에 있다.
-  const points = () => T.key(cur.items, prefs().chatty ? 10 : 3);
-  const opening = () => { const n = points().length, name = cur.nav.to.name; return prefs().chatty ? `${name}까지 경로 브리핑입니다. ${summary()}` : `${name}까지 약 ${mins(cur.route.duration)}입니다. ${n ? `미리 볼 곳은 ${n}곳입니다.` : ''}`.trim(); };
-  const told = i => `${i.along < 100 ? '출발하자마자' : `출발 후 ${meters(i.along)}`}, ${i.title.replace(': ', ', ')}. ${prefs().chatty ? i.text : ''}`.trim();
+  // 브리핑: 실시간 사고·공사, 헷갈리는 출구·입구·갈림길, 위험한 곳, 큰 이정표를 지나는 순서대로 한 문장씩
+  const points = () => T.briefing(cur.items, cur.marks, cur.route, prefs().chatty);
+  const opening = () => {
+    const c = cur, list = points(), n = f => list.filter(f).length, name = c.nav.to.name, live = n(i => i.live), fork = n(i => i.move), risk = n(i => !i.move && !i.live && !i.landmark);
+    if (prefs().chatty) return `${name}까지 경로 브리핑입니다. ${summary()}`;
+    const parts = [live && `실시간 사고와 공사 ${live}곳`, fork && `헷갈리는 길 ${fork}곳`, risk && `조심할 곳 ${risk}곳`].filter(Boolean);
+    // 없는 것과 확인하지 못한 것은 다르다
+    const unknown = c.mode === 'car' && /못함|않음|전$|확인 중/.test(c.state['실시간 공사·사고'] || '') ? '실시간 공사와 사고는 확인하지 못했습니다.' : '';
+    return [`${name}까지 약 ${mins(c.route.duration)}입니다.`, parts.length ? `${parts.join(', ')}을 먼저 봅니다.` : '', unknown].filter(Boolean).join(' ');
+  };
+  const told = i => {
+    const at = T.place(i, cur.marks, meters), full = prefs().chatty;
+    if (i.landmark) return `${at}, ${i.name}${T.batchim(i.name) ? '을' : '를'} ${i.kind === '다리' ? '건넙니다' : '지납니다'}.`;
+    if (i.move) return `${at}, ${full ? i.text : i.short}`;
+    if (i.live) { const note = i.text.replace(i.road, '').replace(/^[:\s]+/, ''); return `${at}, ${i.road ? i.road + '에 ' : ''}${i.what}${T.batchim(i.what) ? '이' : '가'} 있습니다. ${full ? note : note.length <= 40 ? note : ''}`.trim(); }
+    if (i.kind === '사고다발지') { const spot = i.title.replace(/^사고다발지:\s*/, ''); return `${at}, ${/[가-힣]{2}/.test(spot.replace('부근', '')) ? `${spot.replace(/\s*부근$/, '')} 부근은 ` : '이곳은 '}사고가 잦은 곳입니다. ${full ? i.text : ''}`.trim(); }
+    return `${at}, ${i.title.replace(': ', ', ')}. ${full ? i.text : ''}`.trim();
+  };
   async function brief() {
     if (!cur) return;
     stopTour();
@@ -366,7 +382,7 @@ function TripUI({ $, el, map, tell, mention, itsKey, speech, quiet, getJSON, ove
     await Promise.race([c.ready, new Promise(r => setTimeout(r, 7000)), new Promise(r => { me.go = r; })]);
     if (tour !== me || cur !== c) return;
     const top = points();
-    head(`${c.nav.to.name}까지`, [`${meters(c.route.total)}, 약 ${mins(c.route.duration)}`, `꼭 볼 곳 ${top.length}곳을 차례로 보여 드립니다.`]);
+    head(`${c.nav.to.name}까지`, [`${meters(c.route.total)}, 약 ${mins(c.route.duration)}`, top.length ? `볼 곳 ${top.length}곳을 지나는 순서대로 보여 드립니다.` : '미리 볼 만한 곳을 찾지 못했습니다.']);
     await say(me, opening());
     if (tour !== me || cur !== c) return;
     const stops = points();

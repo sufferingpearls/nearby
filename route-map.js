@@ -33,6 +33,11 @@
     add(`M12 23V13.5L${n(x)} ${n(y)}M${tip(.75)}L${n(x)} ${n(y)}L${tip(-.75)}`, true);
     return svg;
   }
+  const MARK = { 다리: 'M1.5 16.5h21M7 4v16M17 4v16M7 5C9 13 15 13 17 5M7 5 2 13M17 5l5 8', 터널: 'M3 20v-7a9 9 0 0 1 18 0v7M8 20v-6a4 4 0 0 1 8 0v6M2 20h20', 나들목: 'M12 22V4M12 15c0-5 7-3 7-10M15.5 8 19 4.5 22 8', 요금소: 'M4 20V6h7v14M4 11h7M11 9h11M2 20h20M18 9v4' };
+  function mark(kind) {
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'sign'); p.setAttribute('d', MARK[kind] || MARK.나들목); svg.append(p); return svg;
+  }
   function canvas(w, h, draw) {
     const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
     c.width = w * 2; c.height = h * 2; g.scale(2, 2); g.lineCap = g.lineJoin = 'round'; draw(g);
@@ -114,6 +119,6 @@
     p('r-line', 'line-color', dark ? '#3d82ff' : COLOR.route);
     p('r-warn', 'text-color', dark ? '#fff' : '#0a0c10'); p('r-warn', 'text-halo-color', dark ? '#0a0c10' : '#fff');
   }
-  const api = { init, theme, draw, spans, signs, shape, arrow, junction, COLOR };
+  const api = { init, theme, draw, spans, signs, shape, arrow, mark, junction, COLOR };
   if (typeof module !== 'undefined') module.exports = api; else root.RouteMap = api;
 })(this);

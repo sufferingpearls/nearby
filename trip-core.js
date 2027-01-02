@@ -186,7 +186,7 @@
       if (next && next.type !== 'arrive' && next.at - s.at < close) why.push(`이어서 ${len(next.at - s.at)} 뒤에 ${next.say.replace(/[. ]+$/, '')}`);
       if (/유턴|P턴|차로 변경|회전 교차로/.test(kind) || similar || bearings.length >= 5 || (next && next.type !== 'arrive' && next.at - s.at < close)) level = 2;
       const name = s.dest || s.road, act = /차로 변경/.test(kind) ? `${want} 차로로 변경` : kind;
-      out.push({ id: 'j' + i, kind, move: true, level, title: name ? `${act}: ${name}` : act, text: `${s.text}. ${why.length ? why.join('. ') + '.' : ''}`.trim(), say: why.length ? why.join('. ') + '.' : '', along: s.at, from, last, ...C.pointAt(route, s.at), source: '경로 모양 분석' });
+      out.push({ id: 'j' + i, kind, move: true, level, title: name ? `${act}: ${name}` : act, step: i, short: [s.say, kind === '차로 변경' ? why[0] + '.' : similar ? '비슷한 방향으로 갈라지는 길이 있습니다.' : ''].filter(Boolean).join(' '), text: `${s.text}. ${why.length ? why.join('. ') + '.' : ''}`.trim(), say: why.length ? why.join('. ') + '.' : '', along: s.at, from, last, ...C.pointAt(route, s.at), source: '경로 모양 분석' });
     });
     return out;
   }
@@ -253,7 +253,7 @@
   function events(list, route) {
     return list.map((e, i) => {
       const n = nearest(route, e, 60);
-      return n && { id: `e${e.lat},${e.lon},${e.type}`, live: true, kind: '실시간 돌발', level: /사고|공사|통제|재난/.test(e.type) ? 3 : 2, title: `실시간 ${e.type}`, text: [e.road, e.message].filter(Boolean).join(': ') || '돌발 상황이 등록되어 있습니다.', along: n.along, ...C.pointAt(route, n.along), source: '국가교통정보센터' };
+      return n && { id: `e${e.lat},${e.lon},${e.type}`, live: true, what: e.type, road: e.road || '', kind: '실시간 돌발', level: /사고|공사|통제|재난/.test(e.type) ? 3 : 2, title: `실시간 ${e.type}`, text: [e.road, e.message].filter(Boolean).join(': ') || '돌발 상황이 등록되어 있습니다.', along: n.along, ...C.pointAt(route, n.along), source: '국가교통정보센터' };
     }).filter(Boolean);
   }
 
@@ -306,11 +306,54 @@
     }
     return out.sort((a, b) => a.along - b.along);
   }
+  // ── 길을 기억하게 돕는 이정표: 다리·터널·나들목·요금소와 이름 있는 사거리 ──
+  const markQuery = route => {
+    const a = r => `(around:${r},${line})`, line = simplify(slice(route, 0, Math.min(route.total, 30000)), 8).map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(',');
+    return `[out:json][timeout:25];(node["highway"="motorway_junction"]["name"]${a(25)};node["barrier"="toll_booth"]${a(25)};node["highway"="traffic_signals"]["name"]${a(25)};node["junction"]["name"]${a(25)};way["highway"]["bridge"]["bridge:name"]${a(8)};way["highway"]["tunnel"]["tunnel:name"]${a(8)};);out tags geom;`;
+  };
+  const markKind = n => /(지하차도|터널)$/.test(n) ? '터널' : /(대교|고가차도|고가도로|고가교|육교|[가-힣]{2}교)$/.test(n) ? '다리' : /(나들목|분기점|IC|JC)$/i.test(n) ? '나들목' : '';
+  // 다리와 터널은 경로에 적힌 도로 이름만으로도 안다. 받은 자료(json)는 있으면 보탠다.
+  function marks(route, json) {
+    const out = [], put = (name, kind, along, last = along) => { if (!out.some(o => o.name === name && Math.abs(o.along - along) < 1500)) out.push({ id: 'l' + Math.round(along) + name, landmark: true, kind, name, level: 1, title: name, text: kind === '다리' ? '다리를 건넙니다.' : kind === '터널' ? '지하로 들어갑니다. GPS가 잠시 끊길 수 있습니다.' : kind === '요금소' ? '요금소를 지납니다.' : '', along, last, ...C.pointAt(route, along), source: 'OpenStreetMap' }); };
+    (route.roads || []).forEach((r, i, all) => { if (/^(다리|터널)$/.test(markKind(r.name))) put(r.name, markKind(r.name), r.at, all[i + 1]?.at ?? r.at); });
+    for (const e of json?.elements || []) {
+      const t = e.tags || {}, name = t['bridge:name'] || t['tunnel:name'] || t.name || (t.barrier ? '요금소' : '');
+      if (!name) continue;
+      if (e.type === 'way') { const o = overlap(route, (e.geometry || []).filter(Boolean), 4); if (o) put(name, t['tunnel:name'] ? '터널' : '다리', o.from, o.to); continue; }
+      const n = nearest(route, e, 30);
+      if (n) put(name, t.barrier ? '요금소' : t.highway === 'motorway_junction' ? '나들목' : '교차로', n.along);
+    }
+    return out.sort((a, b) => a.along - b.along);
+  }
+  // 브리핑에서 볼 곳: 실시간 사고·공사 → 빠지고 들어가고 갈라지는 곳 → 위험한 곳 → 큰 이정표. 길이 길수록 조금 더 고른다.
+  function briefing(items, landmarks, route, full) {
+    const total = route.total, out = [], max = full ? 16 : total < 4000 ? 5 : total < 15000 ? 8 : 11, free = (i, d) => out.every(o => Math.abs(o.along - i.along) >= d);
+    const take = (list, n, d) => { for (const i of list) { if (out.length >= max || n <= 0) break; if (free(i, d)) { out.push(i); n--; } } }, by = (a, b) => b.level - a.level || a.along - b.along;
+    const tricky = i => i.move && (/진출입|합류|차로 변경|갈림길|유턴|P턴|회전 교차로/.test(i.kind) || i.level > 1);
+    take(items.filter(i => i.live).sort(by), full ? 8 : 4, 0);
+    take(items.filter(i => i.mine || i.id.startsWith('me')).sort(by), 2, 60);
+    // 출구와 입구를 먼저 챙긴다. 놓치면 돌아가는 길이 가장 길다.
+    const rank = i => (/진출입|유턴|P턴/.test(i.kind) ? 4 : /차로 변경|회전 교차로/.test(i.kind) ? 2 : /갈림길|합류/.test(i.kind) ? 1 : 0) + i.level;
+    take(items.filter(tricky).sort((a, b) => rank(b) - rank(a) || a.along - b.along), full ? 8 : total < 15000 ? 4 : 6, 120);
+    take(items.filter(i => i.level > 1 && !i.move && !i.live).sort(by), full ? 6 : 3, 120);
+    take(landmarks.filter(l => l.kind !== '교차로'), full ? 4 : 2, 400);
+    return out.sort((a, b) => a.along - b.along);
+  }
+  // '반포대교를 지나 700미터 뒤'처럼, 거리 숫자보다 기억하기 쉬운 자리 말
+  const batchim = w => { const c = (w || '').charCodeAt((w || '').length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 > 0; };
+  function place(i, landmarks, say) {
+    if (i.along < 100) return '출발하자마자';
+    const on = landmarks.find(l => l.kind === '교차로' && Math.abs(l.along - i.along) < 45 && l !== i), m = landmarks.filter(l => l !== i && l.kind !== '교차로' && i.along > l.along + 20 && i.along - l.last < 2500).pop();
+    if (on) return `${on.name}에서`;
+    if (m && i.along < m.last - 30) return `${m.name}에서`;
+    if (m && i.along - m.last < 80) return `${m.name}${batchim(m.name) ? '을' : '를'} 지나자마자`;
+    return m ? `${m.name}${batchim(m.name) ? '을' : '를'} 지나 ${say(i.along - m.last)} 뒤` : `출발 후 ${say(i.along)}`;
+  }
   // 브리핑 비행: 지점 앞 lead(m)에서 시작해 지점에 다가가며 느려진다. t는 0~1, 돌려주는 값은 경로 위 거리.
   const approach = (stop, lead, t) => { const from = Math.max(0, stop - lead), k = 1 - (1 - Math.max(0, Math.min(1, t))) ** 2.2; return from + (stop - from) * k; };
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { convert, convertCctv, nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, rests, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, approach, ahead, counts, len };
+  const api = { convert, convertCctv, nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, rests, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, markQuery, marks, briefing, place, batchim, approach, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

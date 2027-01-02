@@ -102,3 +102,14 @@ assert.equal(T.approach(1000, 260, 0), 740); assert.equal(T.approach(1000, 260, 
   assert(P.fresh({ at: 0, list: [1] }, 50 * 86400000)); assert(!P.fresh({ at: 0, list: [] }, 8 * 86400000)); assert(!P.fresh(null, 0));
 }
 console.log('ok');
+{ // 브리핑: 사고·공사, 출구, 이정표를 지나는 순서대로. 자리는 기억하기 쉬운 이름으로 말한다
+  const route = { total: 12000, pts: [{ lat: 37, lon: 127 }, { lat: 37.108, lon: 127 }], cum: [0, 12000], steps: [], roads: [{ at: 0, name: '가로' }, { at: 4000, name: '반포대교' }, { at: 5200, name: '나로' }, { at: 9000, name: '남산1호터널' }] };
+  const marks = T.marks(route), item = (id, along, more) => ({ id, along, last: along, level: 2, kind: '사고다발지', title: id, text: '', ...more });
+  assert.deepEqual(marks.map(m => [m.name, m.kind]), [['반포대교', '다리'], ['남산1호터널', '터널']]);
+  const exit = item('j1', 5000, { move: true, kind: '진출입' }), live = item('e1', 7000, { live: true, level: 3 }), many = Array.from({ length: 20 }, (_, i) => item('a' + i, 200 + i * 500));
+  const got = T.briefing([...many, exit, live], marks, route);
+  assert(got.length <= 8); for (const x of [exit, live]) assert(got.includes(x)); assert(got.some(i => i.landmark)); assert.deepEqual(got, [...got].sort((a, b) => a.along - b.along));
+  const say = m => m + 'm';
+  assert.equal(T.place(exit, marks, say), '반포대교에서'); assert.equal(T.place(item('z', 5230), marks, say), '반포대교를 지나자마자'); assert.equal(T.place(item('z', 6200), marks, say), '반포대교를 지나 1000m 뒤'); assert.equal(T.place({ along: 50 }, marks, say), '출발하자마자'); assert.equal(T.place(item('x', 9500), marks, say), '남산1호터널을 지나 500m 뒤');
+  const cross = T.marks(route, { elements: [{ type: 'node', lat: 37.045, lon: 127, tags: { junction: 'yes', name: '삼각지사거리' } }] }).find(m => m.kind === '교차로'); assert.equal(T.place(item('y', cross.along + 20), [cross], say), '삼각지사거리에서');
+}
