@@ -103,6 +103,8 @@ const store = {
 };
 let detector, stream, facing = 'environment', source = '', running = false, raf = 0;
 let conf = store.get('conf', 45), shown = [], fps = 0, lastRun = 0, lastFrame = -1, lastList = 0, turnedAt = -1e9;
+// 브라우저가 영상을 줄여서 줄 때 인식기가 원본 크기로 좌표를 내는 일이 있다. 크기를 아는 캔버스에 옮겨 그려 넘긴다.
+const still = document.createElement('canvas'), sg = still.getContext('2d');
 const tracker = new Tracker();
 let space = null, three = false, pitch = 0;
 const calKey = () => 'cal.' + source;
@@ -194,13 +196,15 @@ function tick() {
   if (video.readyState < 2 || video.currentTime === lastFrame) return;
   lastFrame = video.currentTime;
   const now = performance.now(), W = video.videoWidth, H = video.videoHeight;
+  const k = Math.min(1, 960 / Math.max(W, H)), sw = Math.round(W * k), sh = Math.round(H * k);
+  if (still.width !== sw || still.height !== sh) { still.width = sw; still.height = sh; }
+  sg.drawImage(video, 0, 0, sw, sh);
   let res;
-  try { res = detector.detectForVideo(video, now); }
+  try { res = detector.detectForVideo(still, now); }
   catch (e) { console.error(e); return fail('인식 중 오류가 났습니다. 다시 켜 주세요.'); }
   const dets = res.detections.map((d) => {
-    const b = d.boundingBox, c = d.categories[0];
-    const x = source === 'user' ? W - b.originX - b.width : b.originX;
-    return { label: c.categoryName, score: c.score, box: { x, y: b.originY, w: b.width, h: b.height } };
+    const b = d.boundingBox, c = d.categories[0], w = b.width / k, left = b.originX / k;
+    return { label: c.categoryName, score: c.score, box: { x: source === 'user' ? W - left - w : left, y: b.originY / k, w, h: b.height / k } };
   });
   const turning = now - turnedAt < 250;
   shown = tracker.update(dets, now / 1000, { w: W, h: H }, focal(), turning);

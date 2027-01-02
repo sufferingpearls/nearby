@@ -509,6 +509,7 @@
     document.body.classList.remove('whole');
     $('shareBox').hidden = true; closePop();
     document.body.dataset.nav = name;
+    scout.allow(name === 'live' && nav?.mode === 'walk'); // 운전 중에는 쓰지 않는다
     drawSpeed();
     $('go').hidden = name !== 'plan';
     $('follow').hidden = name !== 'live' || !map;
@@ -561,6 +562,11 @@
   }
   const show = text => { clearTimeout(hush); $('reply').textContent = text; $('reply').hidden = !text; hush = setTimeout(() => { $('reply').hidden = true; }, 15000); };
   const tell = (text, queue) => { show(text); if (text) speak(text, queue); };
+  // 앞 살피기: 지금 문장만 마치고 바로 말하되, 2.5초 안에 못 하면 이미 지나친 말이라 버린다
+  const scout = Scout.Scout({ $, tell, speed: () => me?.known && Date.now() - me.t < 8000 ? me.speed : null, warn(text, coming) {
+    if (coming) navigator.vibrate?.([200, 100, 200]);
+    if (sound) line.say(voiced(text, true, 0, Date.now() + 2500), { urgent: true });
+  } });
   // 몰라도 되는 말은 화면에만 잠깐 보인다. ‘자세히 말하기’를 켰을 때만 소리로도 말한다.
   const mention = (text, queue) => { show(text); if (mine.chatty) speak(text, queue); else hush = (clearTimeout(hush), setTimeout(() => show(''), 5000)); };
   // 경로 전체를 줄인 띠: 지나온 길, 주의 구간, 휴게소, 지금 위치
@@ -1215,6 +1221,7 @@ const bare = p => p.name.replace('(이름 없음)', ''), known = list.some(p => 
   }
   function obey(text) {
     if (/(목소리|보이스|음성).*(받|다운|내려)/.test(text)) return offerVoice();
+    if (scout.obey(text)) return;
     if (/계속\s?(들어|듣고|듣기)/.test(text)) return always(!/꺼|그만|하지\s?마/.test(text));
     if (/그만\s?(들어|듣)|듣지\s?마/.test(text)) return always(false);
     if (/도착\s?(알림|알리)|도착\s?(시간|예정).*(보내|공유|전송)|늦는다고/.test(text)) return arriving(false);

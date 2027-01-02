@@ -8,13 +8,14 @@
 <meta property="og:title" content="가는 길 미리 보기">
 <meta property="og:description" content="눌러서 경로와 주의할 곳을 출발 전에 살펴보세요.">
 <link rel="stylesheet" href="vendor/maplibre-gl.css?v=afb6efe2">
-<link rel="stylesheet" href="style.css?v=712689d0">
+<link rel="stylesheet" href="style.css?v=348e9e4a">
 </head>
 <body data-tab="trip">
 <div id="map" aria-label="지도. 누른 지점 근처의 활동을 추천합니다"></div>
 <div id="speed" hidden aria-label="현재 속도와 제한속도"><div><b id="kmh">–</b><small>km/h<span id="over" hidden> 과속</span></small></div><i id="limit" title="제한속도" hidden></i></div>
 <button id="back" type="button" aria-label="뒤로" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
-<div id="tools"><button id="locate" type="button">내 위치</button><button id="mini" type="button" aria-label="전체 경로 보기" hidden><svg viewBox="0 0 88 88" aria-hidden="true"><polyline id="miniLine"/><circle id="miniEnd" r="4.5"/><circle id="miniNow" r="6.5"/></svg><span>전체 경로</span></button></div>
+<div id="tools"><button id="locate" type="button">내 위치</button><button id="mini" type="button" aria-label="전체 경로 보기" hidden><svg viewBox="0 0 88 88" aria-hidden="true"><polyline id="miniLine"/><circle id="miniEnd" r="4.5"/><circle id="miniNow" r="6.5"/></svg><span>전체 경로</span></button><button id="scoutOn" type="button" hidden>앞 살피기</button></div>
+<figure id="scout" hidden><div id="scoutView"></div><figcaption id="scoutText"></figcaption><button id="scoutOff" type="button" aria-label="앞 살피기 끄기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></figure>
 <aside id="card" hidden><button id="cardClose" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div id="tourStrip" class="strip" aria-hidden="true"></div><div id="cardBody"></div><div id="tour" class="row" hidden><button id="tourPrev" type="button">이전</button><button id="tourNext" type="button">다음</button><button id="tourStop" type="button">안내 시작</button></div></aside>
 <p id="reply" role="status" hidden></p>
 <p id="hint" hidden></p>
@@ -92,7 +93,7 @@
     </section>
   </div>
   <details id="about"><summary>설정과 이용 안내</summary><div class="row"><button id="dim" type="button" aria-pressed="true">3D</button><button id="sound" type="button" aria-pressed="true">소리 켬</button><button id="always" type="button" aria-pressed="false">계속 듣기</button></div><div class="row"><span id="savedPhotos"></span><button id="dropPhotos" type="button" hidden>사진 지우기</button></div><div class="row"><label>화면 <select id="theme"><option value="">낮밤 자동</option><option value="light">항상 낮</option><option value="dark">항상 밤</option></select></label></div><div class="row"><label>목소리 <select id="voice"></select></label><label>빠르기 <select id="rate"><option value="0.9">천천히</option><option value="1">보통</option><option value="1.15">빠르게</option></select></label><button id="tryVoice" type="button">들어 보기</button></div><form class="row" id="itsForm"><label>실시간 사고 <input id="itsText" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="교통정보센터 인증키" aria-label="국가교통정보센터 인증키"></label><button type="submit">연결</button><button id="itsDrop" type="button" hidden>끊기</button><small id="itsState" role="status"></small></form><div class="row" id="naturalRow" hidden><button id="getVoice" type="button"></button><button id="dropVoice" type="button" hidden>받은 목소리 지우기</button><small id="voiceState" role="status"></small></div><p>자연스러운 목소리는 AI가 만든 소리입니다. Supertone의 <a href="https://huggingface.co/Supertone/supertonic-3" target="_blank" rel="noopener">Supertonic 3</a>(OpenRAIL-M)를 이 기기 안에서 실행하며, 안내 문장은 밖으로 보내지 않습니다.</p>
-    <p>계속 듣기를 켜면 단추를 누르지 않고 “내비야, 여기 어디야”처럼 불러서 쓸 수 있습니다. 켜 둔 동안에는 차 안의 대화도 브라우저 제공사(애플·구글)의 음성 인식 서비스로 전송될 수 있으니, 함께 탄 사람에게 알려 주세요. 이 앱은 부르지 않은 말을 저장하지 않습니다.</p><p>소리 크기는 ‘들어 보기’를 누르고 말이 나오는 동안 휴대폰 옆면의 음량 버튼으로 맞추세요. “소리 줄여 줘”라고 말해도 됩니다.</p><p>내 위치 또는 누른 지점의 좌표는 주변 정보를 찾기 위해 OpenStreetMap 서비스(Nominatim, Overpass)로 전송되고, 지도는 OpenFreeMap에서 받습니다.</p><p>실시간 사고를 연결하면 인증키는 이 휴대폰에만 저장하고, 경로를 감싸는 네모 범위와 함께 국가교통정보센터로만 보냅니다.</p><p>경로를 찾으면 출발지와 목적지 좌표는 FOSSGIS 경로 서버로, 경로 주변 좌표는 Overpass, 위키미디어(사진), 위키백과(지나는 곳 질문), Open-Meteo(구간별 날씨)로 전송됩니다.</p><p>등록되지 않은 위험은 안내되지 않습니다. 운전 중에는 화면을 조작하지 마세요.</p><p>말하기를 누르면 음성은 브라우저 제공사(구글·애플 등)의 인식 서비스로 전송될 수 있습니다. 안내 경로는 실제 통행 여건과 다를 수 있으니 주변과 신호를 먼저 살피세요. 3D 높이는 등록된 자료 기준이라 실제와 다를 수 있습니다.</p><p>관심사, 최근 목적지, 경로를 벗어난 지점, 목소리 설정은 이 기기의 브라우저에만 저장하고 전송하지 않으며, ‘나에게 맞추기’에서 지울 수 있습니다. 영업 여부는 방문 전에 확인하세요.</p></details>
+    <p>걷기 안내 중에 ‘앞 살피기’를 누르면 카메라로 길을 막는 것과 다가오는 탈것을 알려 줍니다. 영상은 이 기기 안에서만 처리하고 저장하거나 보내지 않습니다. 계단, 턱, 기둥, 유리문, 공사 구간은 알아보지 못하고 거리는 어림값입니다. 보조로만 쓰고 눈으로 꼭 확인하세요.</p><p>계속 듣기를 켜면 단추를 누르지 않고 “내비야, 여기 어디야”처럼 불러서 쓸 수 있습니다. 켜 둔 동안에는 차 안의 대화도 브라우저 제공사(애플·구글)의 음성 인식 서비스로 전송될 수 있으니, 함께 탄 사람에게 알려 주세요. 이 앱은 부르지 않은 말을 저장하지 않습니다.</p><p>소리 크기는 ‘들어 보기’를 누르고 말이 나오는 동안 휴대폰 옆면의 음량 버튼으로 맞추세요. “소리 줄여 줘”라고 말해도 됩니다.</p><p>내 위치 또는 누른 지점의 좌표는 주변 정보를 찾기 위해 OpenStreetMap 서비스(Nominatim, Overpass)로 전송되고, 지도는 OpenFreeMap에서 받습니다.</p><p>실시간 사고를 연결하면 인증키는 이 휴대폰에만 저장하고, 경로를 감싸는 네모 범위와 함께 국가교통정보센터로만 보냅니다.</p><p>경로를 찾으면 출발지와 목적지 좌표는 FOSSGIS 경로 서버로, 경로 주변 좌표는 Overpass, 위키미디어(사진), 위키백과(지나는 곳 질문), Open-Meteo(구간별 날씨)로 전송됩니다.</p><p>등록되지 않은 위험은 안내되지 않습니다. 운전 중에는 화면을 조작하지 마세요.</p><p>말하기를 누르면 음성은 브라우저 제공사(구글·애플 등)의 인식 서비스로 전송될 수 있습니다. 안내 경로는 실제 통행 여건과 다를 수 있으니 주변과 신호를 먼저 살피세요. 3D 높이는 등록된 자료 기준이라 실제와 다를 수 있습니다.</p><p>관심사, 최근 목적지, 경로를 벗어난 지점, 목소리 설정은 이 기기의 브라우저에만 저장하고 전송하지 않으며, ‘나에게 맞추기’에서 지울 수 있습니다. 영업 여부는 방문 전에 확인하세요.</p></details>
 </main>
 <script src="vendor/maplibre-gl.js?v=df5058e1"></script>
 <script src="core.js?v=692aca3e"></script>
@@ -107,6 +108,7 @@
 <script src="voice.js?v=22b2e4e2"></script>
 <script src="tiles.js?v=78644e94"></script>
 <script src="here.js?v=4fb41adb"></script>
-<script src="app.js?v=2aecc88f"></script>
+<script src="scout.js?v=4a4f3dbd"></script>
+<script src="app.js?v=ede28774"></script>
 </body>
 </html>

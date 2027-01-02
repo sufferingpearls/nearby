@@ -22,7 +22,7 @@
 휴대폰: https://sufferingpearls.github.io/nearby/ (GitHub Pages). `index.html`을 파일로 직접 열면 지도가 막힐 수 있다.
 
 ## 테스트
-    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js && node test/ears.test.js && node test/tiles.test.js && node test/natural.test.js
+    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js && node test/ears.test.js && node test/tiles.test.js && node test/natural.test.js && node test/scout.test.js
 
 ## 공공자료 연결
 1. 사고다발지 이력: [전국교통사고다발지역표준데이터](https://www.data.go.kr/data/15029185/standard.do)의 CSV를 받아 `node tools/build-data.mjs 파일.csv`. 또는 같은 페이지에서 활용신청한 인증키를 저장소 비밀값 `DATA_GO_KR_KEY`로 넣고 Actions의 "사고다발지 이력"을 실행한다.
@@ -111,6 +111,14 @@
 기본은 '여성 4, 산뜻'이다. 미리 만드는 문장은 8단계로 곱게, 바로 답해야 하거나 만드는 데 소리 길이보다 오래 걸리는 기기에서는 5단계로 빨리 만든다.
 
 `?voice`를 붙여 열면 목소리 받기 단추를 바로 보여 준다.
+
+## 앞 살피기 (걷기 안내 중)
+
+'앞 살피기'를 누르거나 "카메라 켜 줘"라고 말하면 뒤 카메라로 앞을 보며 두 가지만 말한다: 4미터 안에서 길을 막는 것(자전거, 벤치, 화분 등)과 3.5초 안에 닿을 만큼 빠르게 다가오는 탈것. 사람은 너무 잦아 말하지 않는다. "앞에 뭐가 보여"라고 물으면 보이는 것을 모두 말한다. 자동차 안내에서는 나오지 않는다.
+
+무엇을 말할지는 `scout.js`의 `danger`에서 정하고, 인식은 `scout.html`을 틀로 띄워 한다(추적과 거리 셈은 `object-cam/core.js`). 처음 켤 때 약 20MB를 받는다. 영상은 기기 밖으로 나가지 않는다.
+
+한계: 계단, 턱, 기둥, 유리문, 공사 구간은 모델이 모른다. 거리는 평균 크기로 어림한 값이고, 휴대폰이 향한 쪽을 가는 쪽으로 본다. 보행 안전장치가 아니다.
 
 ## 계속 듣기
 

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>앞 살피기 카메라</title>
+<!-- 걷기 안내 화면(scout.js) 안에 들어가는 틀. 받아오는 곳을 두 군데로 묶어, 인식 라이브러리가 Google로 보내는 사용 통계도 막는다. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; style-src 'unsafe-inline'; media-src blob:">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video,canvas{position:absolute;inset:0;width:100%;height:100%}video{object-fit:cover}</style>
+</head>
+<body>
+<video id="video" playsinline muted></video><canvas id="canvas"></canvas>
+<script type="module">
+import { Tracker, focalPx, nameOf } from './object-cam/core.js';
+const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite';
+const FOV = 66, EVERY = 100; // 1초에 10번까지만. 걸을 때는 충분하고 배터리와 열을 아낀다
+const video = document.getElementById('video'), canvas = document.getElementById('canvas'), g = canvas.getContext('2d');
+// 브라우저가 영상을 줄여서 줄 때 인식기가 원본 크기로 좌표를 내는 일이 있다. 크기를 아는 캔버스에 옮겨 그려 넘긴다.
+const still = document.createElement('canvas'), sg = still.getContext('2d');
+const post = m => parent.postMessage(m, location.origin), fail = text => { stopCamera(); post({ type: 'fail', text }); };
+let stream = null, over = false, hot = -1, hotAt = -1e9, detector;
+window.stopCamera = () => { over = true; stream?.getTracks().forEach(t => t.stop()); stream = null; };
+window.mark = id => { hot = id; hotAt = performance.now(); };
+addEventListener('pagehide', stopCamera);
+// '거리 맞추기'로 저장한 값은 사물 인식 카메라와 함께 쓴다
+const fit = (() => { try { return +localStorage.getItem('objcam.cal.environment') || 1; } catch { return 1; } })();
+
+async function main() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 540 } } });
+    if (over) return stopCamera();
+    video.srcObject = stream; await video.play();
+  } catch (e) {
+    if (over) return;
+    return fail(e.name === 'NotAllowedError' ? '카메라 권한이 꺼져 있습니다. 브라우저의 사이트 설정에서 카메라를 허용해 주세요.' : e.name === 'NotReadableError' ? '다른 앱이 카메라를 쓰고 있어 켜지 못했습니다.' : '카메라를 켜지 못했습니다.');
+  }
+  stream.getVideoTracks()[0].onended = () => { if (!over) fail('카메라가 꺼져 앞 살피기를 멈췄습니다.'); };
+  post({ type: 'state', text: '준비 중 (처음 20MB)' });
+  try {
+    const { FilesetResolver, ObjectDetector } = await import(`${LIB}/vision_bundle.mjs`), files = await FilesetResolver.forVisionTasks(`${LIB}/wasm`);
+    const make = delegate => ObjectDetector.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', scoreThreshold: .4, maxResults: 15 });
+    try { detector = await make(new URLSearchParams(location.search).has('cpu') ? 'CPU' : 'GPU'); } catch { detector = await make('CPU'); }
+  } catch (e) { console.error(e); return over || fail('인식 프로그램을 받지 못해 앞 살피기를 켜지 못했습니다. 길 안내는 계속합니다.'); }
+  const tracker = new Tracker(); let last = 0, frameAt = -1;
+  (function tick() {
+    if (over) return;
+    requestAnimationFrame(tick);
+    const now = performance.now();
+    if (video.readyState < 2 || !video.videoWidth || now - last < EVERY || video.currentTime === frameAt) return;
+    last = now; frameAt = video.currentTime;
+    const k = 640 / Math.max(video.videoWidth, video.videoHeight), W = Math.round(video.videoWidth * k), H = Math.round(video.videoHeight * k);
+    if (still.width !== W || still.height !== H) { still.width = W; still.height = H; }
+    sg.drawImage(video, 0, 0, W, H);
+    let found;
+    try { found = detector.detectForVideo(still, now).detections; } catch (e) { console.error(e); return fail('인식 중 오류가 나 앞 살피기를 멈췄습니다. 길 안내는 계속합니다.'); }
+    const t = now / 1000, list = tracker.update(found.map(({ boundingBox: b, categories: [c] }) => ({ label: c.categoryName, score: c.score, box: { x: b.originX, y: b.originY, w: b.width, h: b.height } })), t, { w: W, h: H }, focalPx(W, H, FOV) * fit);
+    draw(list, W, H, now);
+    post({ type: 'seen', t, tracks: list.filter(k => k.pos).map(k => ({ id: k.id, label: k.label, name: nameOf(k.label), score: k.score, x: k.pos.x, z: k.pos.z, vz: k.vel?.vz ?? null, cut: k.cut })) });
+  })();
+}
+function draw(list, W, H, now) {
+  const r = Math.min(devicePixelRatio || 1, 2), cw = innerWidth, ch = innerHeight, s = Math.max(cw / W, ch / H), ox = (cw - W * s) / 2, oy = (ch - H * s) / 2;
+  if (canvas.width !== Math.round(cw * r) || canvas.height !== Math.round(ch * r)) { canvas.width = Math.round(cw * r); canvas.height = Math.round(ch * r); }
+  g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, cw, ch);
+  for (const k of list) {
+    const on = k.id === hot && now - hotAt < 4000, box = [k.box.x * s + ox, k.box.y * s + oy, k.box.w * s, k.box.h * s];
+    g.strokeStyle = '#000'; g.lineWidth = on ? 6 : 3; g.strokeRect(...box); g.strokeStyle = on ? '#ffc61a' : '#fff'; g.lineWidth = on ? 4 : 1.5; g.strokeRect(...box);
+  }
+}
+main();
+</script>
+</body>
+</html>
