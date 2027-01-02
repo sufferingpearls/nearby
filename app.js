@@ -838,24 +838,38 @@
     tileUrl ||= (ready && poiSource && map.getSource(poiSource)?.tiles?.[0]) || (await getJSON('https://tiles.openfreemap.org/planet', {}, 10000)).tiles[0];
     return Tiles.near(tileUrl, p, radius, kind, async u => { const r = await fetch(u, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error('타일 ' + r.status); return r.arrayBuffer(); });
   }
+  let parkCells = null;
+  async function govParks(p, radius, at) {
+    const ask = async f => { const r = await fetch(`data/park/${f}.json`, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error('주차장 자료 ' + r.status); return r.json(); };
+    parkCells ||= new Set((await ask('index')).cells);
+    const dy = radius / 111320, dx = dy / Math.cos(p.lat * Math.PI / 180), want = new Set();
+    for (const y of [p.lat - dy, p.lat + dy]) for (const x of [p.lon - dx, p.lon + dx]) want.add(`${Math.floor(y * 5)}_${Math.floor(x * 5)}`);
+    const rows = (await Promise.all([...want].filter(c => parkCells.has(c)).map(ask))).flat();
+    return rows.map(r => ({ ...Here.parkInfo(r, at), d: Core.distance(p, { lat: r[0], lon: r[1] }) })).filter(q => q.d <= radius);
+  }
   async function parks(auto = false) {
     if (!nav?.route || nav.mode !== 'car') return auto ? null : tell('먼저 자동차로 갈 곳을 정해 주세요.');
     const was = nav, goal = was.then || was.to;
-    let list;
-    try { list = Here.parks(await tilesNear(goal, 800, 'parking'), 3, goal); } catch { return auto ? null : tell('주차장 자료를 받지 못했습니다. 잠시 후 다시 눌러 주세요.'); }
+    // 정부 자료(요금·운영 시간)와 지도 타일(더 많은 곳)을 함께 본다. 하나만 받아도 답한다.
+    const at = new Date(etaOf(was)), got = await Promise.allSettled([govParks(goal, 800, at), tilesNear(goal, 800, 'parking')]);
+    if (got.every(r => r.status === 'rejected')) return auto ? null : tell('주차장 자료를 받지 못했습니다. 잠시 후 다시 눌러 주세요.');
+    const list = Here.parks(got.flatMap(r => r.value || []), 3, goal);
     if (nav !== was || auto && !nav.live) return;
     if (!list.length) return auto ? null : tell(`${goal.name} 800미터 안에 등록된 주차장이 없습니다.`);
     const ride = p => { const { from, live, promised } = was; startNav({ name: p.name.replace('(이름 없음)', ''), lat: p.lat, lon: p.lon }, { mode: 'car', from, live, then: goal, promised }); };
     // 달리는 중에는 지도를 가리지 않게 낮은 한 줄로
     const slim = was.live;
-    pop(slim ? '주차장 · 요금과 빈자리는 현장 확인' : `${goal.name} 근처 주차장`, slim ? '' : '요금과 빈자리, 누구나 댈 수 있는지는 현장에서 확인하세요.', list.map((p, i) => slim ? { label: `${i + 1} · 도보 ${p.walk}분`, note: p.name.replace('(이름 없음)', ''), go: () => ride(p) } : { label: `${i + 1}  ${p.name}`, note: `걸어서 약 ${p.walk}분${p.open ? ' · 공영·유료' : ''}`, go: () => ride(p) }), auto ? 25000 : 0, slim);
+const bare = p => p.name.replace('(이름 없음)', ''), known = list.some(p => p.cost);
+    pop(slim ? `주차장 · ${known ? '1시간 요금 · ' : ''}빈자리는 현장 확인` : `${goal.name} 근처 주차장`, slim ? '' : `${known ? '등록된 요금이라 실제와 다를 수 있습니다. ' : '요금은 등록되어 있지 않습니다. '}빈자리는 현장에서 확인하세요.`,
+      list.map((p, i) => slim ? { label: `${i + 1} · ${p.free ? '무료' : p.hour ? p.hour.toLocaleString('ko-KR') + '원' : '요금 모름'}`, note: `도보 ${p.walk}분 · ${p.shut ? '운영 시간 아님' : bare(p)}`, go: () => ride(p) }
+        : { label: `${i + 1}  ${p.name}`, note: [`걸어서 약 ${p.walk}분`, p.cost || '요금 모름', p.slots ? p.slots + '칸' : '', p.when].filter(Boolean).join(' · '), go: () => ride(p) }), auto ? 25000 : 0, slim);
     if (map) {
       popPins = list.map((p, i) => new maplibregl.Marker({ element: el('div', { className: 'pnum', textContent: i + 1 }) }).setLngLat([p.lon, p.lat]).addTo(map));
       const b = new maplibregl.LngLatBounds([goal.lon, goal.lat], [goal.lon, goal.lat]); for (const p of list) b.extend([p.lon, p.lat]);
       if (!was.live) map.fitBounds(b, { padding: { top: 110, left: 60, right: 60, bottom: $('pop').offsetHeight + 50 }, maxZoom: 16.5, pitch: 0, bearing: 0, duration: 900 });
     }
     const first = list[0];
-    speak(`${goal.name} 근처 주차장입니다. 1번 ${first.name.replace('(이름 없음)', '')}, 걸어서 ${first.walk}분입니다. 번호로 고르세요.`, was.live);
+    speak(`${goal.name} 근처 주차장입니다. 1번 ${first.name.replace('(이름 없음)', '')}, 걸어서 ${first.walk}분${first.cost ? `, ${first.cost.replace(/,/g, '').replace(/\(.*\)/, '')}` : ''}입니다. 번호로 고르세요.`, was.live);
   }
   // ── 도착 알림: 언제 도착하는지 한 번에 보낸다. 위치나 경로 링크는 넣지 않는다 ──
   const clock = t => new Date(t).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });

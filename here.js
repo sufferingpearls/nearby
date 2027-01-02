@@ -36,13 +36,31 @@
     return list.sort((a, b) => a.d - b.d)[0] || null;
   }
 
-  // 목적지 가까이 차를 댈 곳. 이름 있는 공영·환승 주차장을 먼저, 남의 전용 주차장은 뺀다.
+  // 전국주차장정보표준데이터 한 줄(tools/build-parking.py)을 읽기 쉽게. at은 도착할 때.
+  function parkInfo([lat, lon, name, slots, fee, bm, bw, am, aw, day, days, hours], at = new Date()) {
+    let hour = null, cost = '';
+    if (!fee) cost = '무료';
+    else if (bw || aw) {
+      if (bm >= 60 || (am && aw)) hour = bw + (bm < 60 ? Math.ceil((60 - bm) / am) * aw : 0);
+      if (hour && day) hour = Math.min(hour, day);
+      if (hour > 15000) hour = null; // 잘못 적힌 요금으로 본다
+      else if (!hour && bw && bm && bw <= 15000) cost = `처음 ${bm}분 ${bw.toLocaleString('ko-KR')}원`;
+    }
+    if (hour) cost = `1시간 약 ${hour.toLocaleString('ko-KR')}원`;
+    if (fee === 2 && cost) cost += '(일부 무료)';
+    const d = at.getDay(), k = d === 0 ? 2 : d === 6 ? 1 : 0, h = hours[k], now = at.getHours() * 60 + at.getMinutes(), min = t => +t.slice(0, 2) * 60 + +t.slice(2, 4);
+    let shut = !(days & [1, 2, 4][k]), when = shut ? '도착하는 요일은 운영일 아님' : h === '24' ? '24시간' : '';
+    if (!shut && h.length === 8) { const a = min(h), b = min(h.slice(4)); shut = b > a ? now < a || now >= b : now < a && now >= b; when = `${h.slice(0, 2)}:${h.slice(2, 4)}~${h.slice(4, 6)}:${h.slice(6)}${shut ? ' (도착할 때 운영 시간 아님)' : ''}`; }
+    return { name, lat, lon, slots, free: !fee, hour, cost: cost || '유료(요금 미등록)', shut, when };
+  }
+  // 목적지 가까이 차를 댈 곳. 요금과 운영 시간이 등록된 곳, 이름 있는 공영 주차장을 먼저, 남의 전용 주차장은 뺀다.
   function parks(list, n = 3, goal = null) {
-    const open = /공영|환승|공용|노상|유료|주차타워|주차빌딩/, shut = /전용|직원|거주자|입주|교직원|관계자|아파트|화물|버스/, out = [];
+    const open = /공영|환승|공용|노상|유료|주차타워|주차빌딩/, closed = /전용|직원|거주자|주거지|월정|입주|교직원|관계자|아파트|화물|버스/, out = [];
     const name = p => !p.name ? `${goal ? ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(C.bearing(goal, p) / 45) % 8] + '쪽 ' : ''}주차장(이름 없음)` : /주차/.test(p.name) ? p.name : p.name + ' 주차장';
-    for (const p of list.filter(p => !shut.test(p.name)).map(p => ({ ...p, cost: p.d - (open.test(p.name) ? 250 : 0) - (p.name ? 150 : 0) })).sort((a, b) => a.cost - b.cost)) {
+    const cost = p => p.d + (p.cost ? (p.shut ? 500 : -300) - (p.free ? 100 : 0) : -(open.test(p.name) ? 250 : 0) - (p.name ? 150 : 0));
+    for (const p of list.filter(p => !closed.test(p.name)).map(p => ({ p, c: cost(p) })).sort((a, b) => a.c - b.c).map(x => x.p)) {
       if (out.length >= n) break;
-      if (!out.some(o => C.distance(o, p) < 40 || p.name && o.raw === p.name)) out.push({ name: name(p), raw: p.name, lat: p.lat, lon: p.lon, d: p.d, walk: Math.max(1, Math.round(p.d * 1.3 / 67)), open: open.test(p.name) });
+      if (!out.some(o => C.distance(o, p) < 50 || p.name && o.raw === p.name)) out.push({ ...p, name: name(p), raw: p.name, walk: Math.max(1, Math.round(p.d * 1.3 / 67)) });
     }
     return out;
   }
@@ -92,6 +110,6 @@
     }, `${kind} 자료를 받지 못했습니다. 잠시 후 다시 물어봐 주세요.`);
     return { where, story, topic, find, spot: () => spot };
   }
-  const api = { parks, HereUI, facility, side, brief, sights, pickSpot };
+  const api = { parks, parkInfo, HereUI, facility, side, brief, sights, pickSpot };
   if (typeof module !== 'undefined') module.exports = api; else Object.assign(root, { Here: api });
 })(this);
