@@ -136,7 +136,9 @@
       const along = e.type !== 'node' && e.tags.highway && e.tags.highway !== 'construction' && e.tags.highway !== 'steps';
       let at, to = null;
       if (along) {
-        const o = overlap(route, geom.filter(Boolean), 10);
+        // 차도 옆 산책로나 골목의 바닥을 내 길의 것으로 알리지 않는다
+        if (mode === 'car' && /^(footway|path|cycleway|pedestrian|bridleway|corridor|platform)$/.test(e.tags.highway)) continue;
+        const o = overlap(route, geom.filter(Boolean), mode === 'car' ? 4 : 10);
         if (!o) continue;
         at = o.from; to = o.to;
       } else {

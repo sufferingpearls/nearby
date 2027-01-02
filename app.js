@@ -268,7 +268,7 @@
   function drawSpeed() {
     clearTimeout(quiet);
     const on = nav?.live && nav.mode === 'car', fresh = me?.known && Date.now() - me.t < 8000;
-    $('speed').hidden = !on;
+    $('speed').hidden = !on || !fresh; // 모르는 속도로 지도를 가리지 않는다
     if (!on) return;
     const v = fresh ? me.speed * 3.6 : null, limit = limitNow(), { over, warn } = TripCore.speeding(fast, v, limit, Date.now(), mine.chatty ? 60000 : 180000);
     $('kmh').textContent = fresh ? Math.round(v) : '–';
@@ -375,7 +375,7 @@
     $('getVoice').textContent = state === 'getting' ? `받는 중 ${Math.round(part * 100)}%` : state === 'weak' ? '다시 해 보기' : state === 'broken' ? '이어서 받기' : '자연스러운 목소리 받기 (약 150MB)';
     $('voiceState').textContent = state === 'getting' ? '이 화면을 켜 두세요.' : state === 'broken' ? '받다가 끊겼습니다. 받은 곳부터 이어서 받습니다.' : state === 'weak' ? '이 기기에서 만들기가 벅차 기기 목소리로 안내합니다.' : state === 'ready' ? (total ? `안내 문장 준비 ${done}/${total}` : '') : '처음 한 번만 받습니다. 와이파이를 권합니다.';
     $('offer').hidden = !able || mine.noOffer || state === 'ready' || state === 'weak';
-    $('offerVoice').textContent = state === 'getting' ? `목소리 받는 중 ${Math.round(part * 100)}%` : state === 'broken' ? '목소리 이어서 받기' : '사람 같은 목소리 받기 (약 150MB)'; $('offerVoice').disabled = $('offerNo').hidden = state === 'getting';
+    $('offerVoice').textContent = state === 'getting' ? `목소리 받는 중 ${Math.round(part * 100)}%` : state === 'broken' ? '목소리 이어서 받기' : '사람 같은 목소리 받기'; $('offerVoice').disabled = $('offerNo').hidden = state === 'getting';
     const was = drawNatural.was;
     if (was === state) return;
     drawNatural.was = state; // 먼저 적어 둔다. 아래에서 부르는 일이 다시 여기로 온다
@@ -986,6 +986,14 @@
   $('getVoice').onclick = () => natural.state === 'weak' ? natural.retry().then(getReady) : natural.download();
   $('offerVoice').onclick = () => natural.download(); $('offerNo').onclick = () => { mine.noOffer = true; keep(); $('offer').hidden = true; };
   $('dropVoice').onclick = () => { natural.drop(); mine.voice = ''; keep(); drawVoices(); };
+  // '목소리 받아 줘'라고 말하거나 ?voice 주소로 열면 받기 단추를 바로 보여 준다. 용량이 커서 누르는 것은 사람이 한다.
+  function offerVoice() {
+    if (natural.state === 'ready') return tell('자연스러운 목소리를 이미 받았습니다.');
+    if (nav) return tell('안내를 마친 뒤 첫 화면에서 받을 수 있습니다.');
+    mine.noOffer = false; keep(); mapping(false); setTab('trip'); sheet(false); drawNatural.was = null; natural.look();
+    $('offer').classList.add('now'); show('아래 파란 단추를 누르면 목소리를 받습니다. 약 150MB이니 와이파이를 권합니다.');
+  }
+  if (new URLSearchParams(location.search).has('voice')) natural.look().then(offerVoice);
   natural.look().then(getReady); // 지난 목적지를 부르는 말부터 준비한다
   drawMine(); drawVoices();
   for (const f of document.querySelectorAll('.spot')) {
@@ -1027,7 +1035,7 @@
   const wide = matchMedia('(min-width:800px)');
   let padding = false;
   function cover() {
-    const bare = document.body.classList.contains('mapping'), h = bare && document.body.dataset.nav !== 'plan' ? 0 : document.querySelector('main').offsetHeight || $('card').offsetHeight;
+    const bare = document.body.classList.contains('mapping'), h = bare && document.body.dataset.nav !== 'plan' || document.body.dataset.nav === 'live' && !opened() && !picking ? 0 : document.querySelector('main').offsetHeight || $('card').offsetHeight;
     document.documentElement.style.setProperty('--sheet', wide.matches || !h ? '0px' : h + 10 + 'px');
     const pad = wide.matches && !bare ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom: Math.min(h, innerHeight * .68), left: 0, top: 0, right: 0 }, was = map?.getPadding();
     if (!map || (was.left === pad.left && was.bottom === pad.bottom)) return;
@@ -1036,6 +1044,15 @@
     map.setPadding(pad);
     if (nav?.live && nav.follow && !flight) navMove();
   }
+  // 아이폰 홈 화면 앱은 시계 자리를 알려 주지 않고 화면 아래를 비워 두는 일이 있다. 위는 직접 비우고 지도는 끝까지 늘린다.
+  function edges() {
+    const probe = el('div'); probe.style.cssText = 'position:fixed;height:env(safe-area-inset-top)'; document.body.append(probe);
+    const told = probe.offsetHeight, app = (navigator.standalone || matchMedia('(display-mode:standalone)').matches) && /iPhone/.test(navigator.userAgent) && innerHeight > innerWidth; probe.remove();
+    document.documentElement.style.setProperty('--top', Math.max(12, told, app && screen.height > 800 ? 56 : app ? 24 : 0) + 'px');
+    document.documentElement.style.setProperty('--gap', (app ? Math.min(100, Math.max(0, screen.height - innerHeight)) : 0) + 'px');
+    map?.resize();
+  }
+  edges(); addEventListener('resize', edges);
   const sized = new ResizeObserver(cover); sized.observe(document.querySelector('main')); sized.observe($('card'));
   // 전체 경로: 계획할 때는 판을 작게 접고 지도를 크게, 안내 중에는 회전 안내를 남긴 채 잠시만 보여 준다.
   function wholeView() {
@@ -1058,6 +1075,7 @@
     location.href = Core.carLinks(p)[/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? 'apple' : 'kakao'];
   }
   function obey(text) {
+    if (/(목소리|보이스|음성).*(받|다운|내려)/.test(text)) return offerVoice();
     const c = Core.command(text), center = map?.getCenter();
     const from = me || sel || (center ? { lat: center.lat, lon: center.lng } : { lat: 37.5663, lon: 126.9779 });
     const places = [...data, ...tilePlaces()];

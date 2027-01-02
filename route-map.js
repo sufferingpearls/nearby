@@ -63,7 +63,7 @@
   }
   // 경로에서 주의할 곳의 앞뒤를 색으로 칠한다. 자동차는 미리 줄여야 하므로 앞쪽을 더 길게 잡는다.
   function spans(items, mode, total) {
-    const [before, after] = mode === 'car' ? [150, 40] : [30, 10];
+    const [before, after] = (mode === 'car' ? [150, 40] : [30, 10]).map(m => Math.min(m, total * .04)); // 짧은 길이 온통 노랗게 되지 않게
     return items.filter(i => i.level > 1).map(i => ({ level: i.level, from: Math.max(0, i.from ?? i.along - before), to: Math.min(total, (i.last ?? i.along) + after) })).filter(s => s.to > s.from).sort((a, b) => a.level - b.level);
   }
   function signs(route, to, from) {

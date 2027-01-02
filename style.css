@@ -23,12 +23,12 @@ button:active{scale:.98}
 button[aria-pressed=true],#go,#mic,#askGo,#tripForm>button,#act button{background:var(--ink);color:var(--bg);font-weight:700}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 /* 지도와 그 위 */
-#map{z-index:0;height:100%;color:var(--ink)}
+#map{z-index:0;height:calc(100% + var(--gap,0px));color:var(--ink)}
 .maplibregl-map{font:inherit}.maplibregl-ctrl-attrib{font-size:11px}.maplibregl-ctrl-bottom-right{bottom:var(--sheet)}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:var(--glass);color:var(--ink)}.maplibregl-ctrl-attrib a{color:inherit}
 #back{justify-self:start;width:50px;height:50px;padding:12px;border-radius:50%}:is(#back,#cardClose) svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}#cardClose{width:46px;padding:12px}.touring #cardClose{display:none}
 #tools,#speed,#back,#reply,#card,main{z-index:1;background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);box-shadow:var(--shadow)}
-#tools,#speed,#back{align-self:start;margin:max(12px,env(safe-area-inset-top)) 12px}
+#tools,#speed,#back{align-self:start;margin:var(--top,12px) 12px}
 #tools{justify-self:end;display:grid;gap:8px;justify-items:end;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}#tools button{background:var(--glass);box-shadow:var(--shadow);font-weight:700}#mini{width:88px;padding:4px 4px 7px;border-radius:18px;line-height:1.1}#mini svg{display:block;width:100%;fill:none}#mini span{font-size:13px}#miniLine{stroke:var(--route);stroke-width:5;stroke-linejoin:round;stroke-linecap:round}#miniEnd{fill:var(--bg);stroke:var(--route);stroke-width:3}#miniNow{fill:var(--ink);stroke:var(--bg);stroke-width:3}body.whole #mini{display:none}
 #speed{justify-self:start;display:flex;align-items:center;gap:12px;padding:10px 14px 9px;border-radius:22px;pointer-events:none;text-align:center}
 #speed>div{min-width:78px}#speed b{display:block;font:600 54px/.95 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums}#speed small{font-size:14px}
@@ -142,10 +142,12 @@ body[data-sheet=open][data-tab=trip]:not([data-nav=plan],[data-nav=live]) #askFo
 .pick{min-width:38px;min-height:38px;padding:0;border-radius:50%;background:var(--ink);color:var(--bg);font:600 19px/1 var(--num);border:2px solid var(--bg);box-shadow:var(--shadow)}
 .picking :is(#more,#recent,#tabs,#trip-pane,#near-pane,#about,#ahead,#sight,#strip,.pin,.sel){display:none!important}.picking:not([data-nav=live]) :is(#guide,#askForm #ask,#askForm #askGo){display:none!important}.picking #mic{flex:1}
 .picking[data-nav=live]{& #guideNext,& #guideLeft,& #restNext,& #lanes{display:none}& #guide{padding-top:14px}& #picks{padding-top:8px}& #picksList{margin:6px 0 0;gap:4px}& #picksList button{min-height:54px;padding:6px 14px}}
-#offer{display:flex;gap:8px;margin-top:10px}#offerVoice{flex:1;font-weight:700}#offerNo{background:none;color:var(--soft)}:is([data-nav=plan],[data-nav=live],[data-tab=near],[data-sheet=open],.picking) #offer{display:none}
+#offer{display:flex;gap:8px;margin-top:10px}#offerVoice{flex:1;font-weight:700}#offer.now #offerVoice{min-height:58px;background:var(--route);color:#fff;font-size:18px}#offerNo{background:none;color:var(--soft)}:is([data-nav=plan],[data-nav=live],[data-tab=near],[data-sheet=open],.picking) #offer{display:none}
 #briefNow{display:none}
 /* 지도만 보기 */
 #hint{z-index:1;place-self:end center;margin:0 0 max(44px,env(safe-area-inset-bottom));padding:8px 16px;border-radius:99px;background:var(--glass);font-size:14px;pointer-events:none}body[data-nav=plan] #hint{margin-bottom:150px}
 .mapping :is(#card,#shareBox),.mapping:not([data-nav=live]) #reply,.mapping:is(:not([data-nav]),[data-nav=""],.touring,.picking) main{display:none!important}
 .mapping[data-nav=plan]:not(.touring,.picking){& main{display:block;overflow:hidden;padding:12px 14px 14px}& main>:not(#guide),& #guide>:not(#guideLeft,.row),& #guide .row>:not(#go,#briefNow){display:none!important}& #guide{padding:0}& #guideLeft{margin:0 2px 8px!important;font-weight:700}& #guide .row{display:flex;gap:8px;margin:0}& #go{flex:1}& #briefNow{display:block;flex:none;min-height:54px;padding:0 20px;font-size:17px;font-weight:700}}
-.mapping[data-nav=live]{& main{display:block!important;align-self:start;margin:max(12px,env(safe-area-inset-top)) 12px 0;padding:10px 14px;border-radius:22px;pointer-events:none}& main>:not(#guide),& #guide>:not(#step){display:none!important}& #guide{padding:0}& #locate{display:none}& :is(#speed,#tools){margin-top:calc(max(12px,env(safe-area-inset-top)) + 124px)}}
+/* 안내 중에는 지도 아래쪽을 비워 둔다. 다음 회전은 위에 얇게, 지도를 누르면 그 밑에 단추 한 줄만 붙는다. 나머지는 '자세히'에 있다. */
+body[data-nav=live]:not([data-sheet=open],.picking,.touring){& main{display:flex;flex-wrap:wrap;gap:8px;align-self:start;max-height:none;margin:var(--top,12px) 12px 0;padding:10px 14px;border-radius:22px}& main>*{display:none}& #guide{display:block;flex:1 0 100%;padding:0}& #guide>:not(#step,#routes){display:none!important}& #askForm{display:flex;flex:1;margin:0}& #mic,& #stop,& #more{min-height:48px;padding:0 14px;border-radius:16px;font-size:16px}& #more{display:block;order:3;flex:none;width:auto;background:var(--fill);color:var(--ink);font-weight:700}& #more>*{display:none}& #more::after{content:"자세히"}& #locate{display:none}& :is(#speed,#tools){margin-top:calc(var(--top,12px) + 190px)}& #tools{display:none}}
+.mapping[data-nav=live]:not([data-sheet=open],.picking,.touring){& main{pointer-events:none}& main>:not(#guide){display:none}& :is(#speed,#tools){margin-top:calc(var(--top,12px) + 134px)}& #tools{display:grid}}
