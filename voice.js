@@ -1,6 +1,6 @@
 // 말하는 차례. 문장마다 숨 쉴 틈을 두고, 급한 말(회전)은 기다리는 말보다 먼저 한다.
 (function (root) {
-  const BREATH = 550, TURN = 1000; // 문장 사이, 서로 다른 안내 사이(밀리초)
+  const BREATH = 700, TURN = 1500; // 문장 사이, 서로 다른 안내 사이(밀리초)
   function Line(synth, clock = { set: (f, ms) => setTimeout(f, ms), clear: id => clearTimeout(id) }) {
     let list = [], now = null, timer = 0, guard = 0, last = null;
     const pace = u => 1 / Math.min(1.2, Math.max(.8, u?.rate || 1)); // 천천히 말하면 쉬는 틈도 길게
@@ -17,7 +17,7 @@
         now = null;
         item.done?.();
         if (now || timer) return; // done이 새 말을 시작했다
-        const wait = !list.length ? 0 : list[0].u.join ? 40 : list[0].urgent ? 250 : (list[0].of === item.of ? BREATH : TURN) * pace(item.u);
+        const wait = !list.length ? 0 : list[0].urgent ? 250 : (list[0].of === item.of ? BREATH : TURN) * pace(item.u);
         timer = clock.set(next, wait);
       };
       item.u.onend = item.u.onerror = end;

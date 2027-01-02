@@ -169,12 +169,13 @@
   // 도로표지에 적힌 행선지. '50: 인천, 원주' → '인천·원주'
   const signpost = s => (s.destinations || '').replace(/(^|,\s*)[\w-]+:\s*/g, '$1').split(/,\s*/).filter(Boolean).slice(0, 2).join('·');
   const TURN = { left: '좌회전', right: '우회전', 'sharp left': '크게 좌회전', 'sharp right': '크게 우회전', uturn: '유턴' };
+  // 소리로 하는 안내는 끊기지 않게 한 문장으로
   function stepSay(s) {
-    const m = s.maneuver, name = signpost(s) || s.name, to = name ? ` ${name} 방향이에요.` : '';
-    if (/roundabout|rotary/.test(m.type)) return `회전 교차로가 있어요.${to}`;
-    if (m.type === 'merge') return `본선에 합류하세요.${to}`;
-    if (/ramp/.test(m.type)) return `${/left/.test(m.modifier) ? '왼쪽' : '오른쪽'}${s.exits ? ' ' + s.exits.split(/[;,]/)[0] + '번 출구로 나가세요.' : ' 길로 빠지세요.'}${to}`;
-    return TURN[m.modifier] ? `${TURN[m.modifier]}하세요.${to}` : `${/left/.test(m.modifier) ? '왼쪽 길로' : /right/.test(m.modifier) ? '오른쪽 길로' : '계속 직진'} ${/left|right/.test(m.modifier) ? '가세요.' : '하세요.'}${to}`.replace('직진 하세요', '직진하세요');
+    const m = s.maneuver, name = signpost(s) || s.name, to = name ? `${name} 방향으로 ` : '';
+    if (/roundabout|rotary/.test(m.type)) return `회전 교차로에서 ${to || '길을 따라 '}가세요.`;
+    if (m.type === 'merge') return `${to}본선에 합류하세요.`;
+    if (/ramp/.test(m.type)) return `${to}${/left/.test(m.modifier) ? '왼쪽' : '오른쪽'} ${s.exits ? s.exits.split(/[;,]/)[0] + '번 출구로 나가세요.' : '길로 빠지세요.'}`;
+    return TURN[m.modifier] ? `${to}${TURN[m.modifier]}하세요.` : `${to}${/left/.test(m.modifier) ? '왼쪽 길로 가세요.' : /right/.test(m.modifier) ? '오른쪽 길로 가세요.' : '계속 직진하세요.'}`;
   }
   function stepText(s) {
     const m = s.maneuver, name = signpost(s) || s.name, road = name ? `${name} 방향으로 ` : '';

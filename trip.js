@@ -1,5 +1,5 @@
 // 경로 브리핑 화면: 자료 모으기, 3D로 미리 둘러보기, 이동 중 접근 경고, 사진, 통계
-function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mins, cover, onTour, onDraw, prefs }) {
+function TripUI({ $, el, map, tell, mention, speech, quiet, getJSON, overpass, meters, mins, cover, onTour, onDraw, prefs }) {
   const T = TripCore, CHUNK = 10000, FIRST = 30000;
   const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/';
   const FOCUS = { '차로 변경': /차로 변경|진출입|합류/, '유턴·P턴': /유턴|P턴/, 사고다발지: /사고다발지/, '학교 주변': /학교|어린이/, 방지턱: /방지턱|노면|비포장/, 공사: /공사/, '단속 카메라': /단속/ };
@@ -328,6 +328,10 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
     await animate(me, turn, 6500, t => { const at = T.approach(stop, lead, t); map.jumpTo(place(c, at, 16.9 + .45 * t, toward(at, .06))); me.pos = at; });
   }
   const overview = c => { ghost?.remove(); ring?.remove(); whole(c.route, 1400, 20); };
+  // 짧게 말하기(기본)에서는 가장 중요한 세 곳만 한 문장씩 말한다. 나머지는 화면의 목록에 있다.
+  const points = () => T.key(cur.items, prefs().chatty ? 10 : 3);
+  const opening = () => { const n = points().length, name = cur.nav.to.name; return prefs().chatty ? `${name}까지 경로 브리핑입니다. ${summary()}` : `${name}까지 약 ${mins(cur.route.duration)}입니다. ${n ? `미리 볼 곳은 ${n}곳입니다.` : ''}`.trim(); };
+  const told = i => `${i.along < 100 ? '출발하자마자' : `출발 후 ${meters(i.along)}`}, ${i.title.replace(': ', ', ')}. ${prefs().chatty ? i.text : ''}`.trim();
   async function brief() {
     if (!cur) return;
     stopTour();
@@ -343,11 +347,11 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
     // 사진은 기다리지 않는다. 주의할 곳 자료만 잠깐 기다리고, 늦게 온 것은 개요를 말하는 동안 합친다.
     await Promise.race([c.ready, new Promise(r => setTimeout(r, 7000)), new Promise(r => { me.go = r; })]);
     if (tour !== me || cur !== c) return;
-    const top = T.key(c.items);
+    const top = points();
     head(`${c.nav.to.name}까지`, [`${meters(c.route.total)}, 약 ${mins(c.route.duration)}`, `꼭 볼 곳 ${top.length}곳을 차례로 보여 드립니다.`]);
-    await say(me, `${c.nav.to.name}까지 경로 브리핑입니다. ${summary()}`);
+    await say(me, opening());
     if (tour !== me || cur !== c) return;
-    const stops = T.key(c.items);
+    const stops = points();
     while (tour === me && me.at < stops.length) {
       me.moved = false;
       const i = stops[me.at], n = me.at;
@@ -355,7 +359,7 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
       $('tour').hidden = false;
       onTour(i.along);
       const flown = flyTo(c, me, i);
-      await say(me, `${i.along < 100 ? '출발하자마자' : `출발 후 ${meters(i.along)}`}, ${i.title.replace(': ', ', ')}. ${i.text}`);
+      await say(me, told(i));
       // 말이 먼저 끝나면 화면이 지점에 닿을 때까지 기다린다.
       if (!me.moved && tour === me) await Promise.race([flown, new Promise(r => { me.go = r; })]);
       if (!me.moved) me.at++;
@@ -363,7 +367,7 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
     if (tour !== me) return;
     stopTour();
     fit(c.route);
-    tell('브리핑을 마쳤습니다. 준비되면 안내 시작을 누르세요.');
+    mention('브리핑을 마쳤습니다. 준비되면 안내 시작을 누르세요.');
     if (c.nav.live) c.nav.follow = true;
   }
   // 말이 끝나거나 이전·다음을 누르면 풀린다.
@@ -394,9 +398,11 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
   const jump = d => { if (tour) { tour.at = Math.max(0, tour.at + d); tour.moved = true; tour.go?.(); } };
 
   // ── 이동 중: 다가오는 위험을 속도에 맞춰 미리 알린다 ──
-  function move(along, speed = 0) {
+  const ahead = speed => cur.mode !== 'car' ? 60 : speed > 17 || prefs().beginner ? 500 : 300; // 미리 만들어 둔 말을 쓸 수 있게 거리를 몇 가지로만 말한다
+  const warning = (i, d, lead) => `${d > lead * .6 ? `${lead}미터 앞` : '곧'}, ${i.title.replace(': ', ', ')}. ${prefs().chatty ? i.say || (cur.mode === 'car' ? '' : i.text) : ''}`.trim();
+  function move(along, speed = 0, turnIn = Infinity) {
     if (!cur) return;
-    const c = cur, lead = (c.mode === 'car' ? Math.max(250, Math.min(700, speed * 15)) : 60) * (prefs().beginner ? 1.6 : 1);
+    const c = cur, chatty = prefs().chatty, lead = ahead(speed);
     c.speed = speed;
     $('prep').hidden = true;
     const rest = restAhead(along)[0];
@@ -407,20 +413,21 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
     if (c.upto < c.route.total && c.upto - along < 5000 && Date.now() >= (c.nextTry || 0)) safe('길 위 시설', hazards(c, Math.max(c.upto, along)));
     $('ahead').replaceChildren(...T.ahead(c.items, along).filter(i => i.level > 1 && i.id !== pictured).slice(0, 3).map(i => el('li', {}, badge(i), `${i.along > along ? meters(i.along - along) + ' 앞' : '지금 구간'}: ${i.title}`)));
     // 가벼운 참고는 화면에만. 한꺼번에 겹치면 위험한 것부터 말한다.
-    const near = T.ahead(c.items, along, lead).filter(i => i.level > 1 && !c.said.has(i.id)).sort((a, b) => b.level - a.level || a.along - b.along)[0];
-    if (!near || Date.now() - c.lastSaid < 6000) return;
+    const near = T.ahead(c.items, along, lead).filter(i => i.level > (chatty ? 1 : 2) && !c.said.has(i.id)).sort((a, b) => b.level - a.level || a.along - b.along)[0];
+    // 회전 안내가 곧 나올 때와 방금 경고했을 때는 말하지 않는다. 화면에는 늘 나온다.
+    if (!near || Date.now() - c.lastSaid < (chatty ? 6000 : 60000) || !chatty && (near.move || turnIn < lead + 100)) return;
     c.said.add(near.id);
     c.lastSaid = Date.now();
     const d = near.along - along;
     // 회전은 길 안내가 곧 말하므로 가까우면 이유만 덧붙인다.
     if (near.move && d < 150) return near.say && tell(near.say, true);
-    tell(`${d > 15 ? meters(d) + ' 앞' : '지금'}, ${near.title.replace(': ', ', ')}. ${near.say || (c.mode === 'car' ? '' : near.text)}`.trim(), true);
+    tell(warning(near, d, lead), true);
   }
   // 이 길에서 말하게 될 문장들. 자연스러운 목소리가 미리 만들어 둔다.
   function script(along, live) {
     if (!cur) return [];
-    const warn = T.ahead(cur.items, along).filter(i => i.level > 1).map(i => [i.along, `500미터 앞, ${i.title.replace(': ', ', ')}. ${i.say || (cur.mode === 'car' ? '' : i.text)}`.trim()]);
-    return live ? warn : [[-2, `${cur.nav.to.name}까지 경로 브리핑입니다. ${summary()}`], ...T.key(cur.items).map(i => [-1, `${i.along < 100 ? '출발하자마자' : `출발 후 ${meters(i.along)}`}, ${i.title.replace(': ', ', ')}. ${i.text}`]), ...warn];
+    const lead = ahead(cur.speed || 0), chatty = prefs().chatty, warn = T.ahead(cur.items, along).filter(i => i.level > (chatty ? 1 : 2) && (chatty || !i.move)).map(i => [i.along, warning(i, lead, lead)]);
+    return live ? warn : [[-2, opening()], ...points().map(i => [-1, told(i)]), ...warn];
   }
   function aheadText(along) {
     const a = cur ? T.ahead(cur.items, along).slice(0, 3) : [];

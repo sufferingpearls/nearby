@@ -1,6 +1,6 @@
 // 자연스러운 목소리: 안내 문장을 미리 소리로 만들어 두고 재생한다. 없는 문장은 기기 목소리로 말한다.
 (function (root) {
-  const BOX = 'nearby-voice', CLIPS = 'nearby-clips', KEEP = 220, IDLE = 180000, FLAG = 'nearby-voice-run';
+  const BOX = 'nearby-voice', CLIPS = 'nearby-clips-2', KEEP = 220, IDLE = 180000, FLAG = 'nearby-voice-run';
   const NAMES = ['여성 1', '여성 2, 밝음', '여성 3', '여성 4, 차분', '여성 5', '여성 6', '남성 1', '남성 2', '남성 3', '남성 4, 낮음'];
 
   // 숫자와 영문을 소리 나는 대로 적는다
@@ -26,10 +26,12 @@
       .replace(/\d+/g, n => n.length > 1 && n[0] === '0' ? [...n].map(d => ONES[+d] || '공').join('') : n.length > 9 ? [...n].map(d => ONES[+d] || '공').join('') : sino(+n))
       .replace(/[A-Za-z]+/g, w => WORDS[w.toUpperCase()] || (w === w.toUpperCase() && w.length < 6 ? [...w].map(c => ABC[c]).join('') : w)).replace(/[()[\]{}‘’“”"'<>→]/g, ' ').replace(/\s+([,.!?])/g, '$1').replace(/\s+/g, ' ').trim();
   }
-  // '300미터 앞에서, …'는 거리만 늘 바뀐다. 거리와 나머지를 따로 만들어 이어 붙인다.
-  function pieces(sentence) {
-    const m = sentence.match(/^((?:약 )?[\d.]+(?:미터|킬로미터) (?:앞|앞에서|뒤에|뒤),)\s*(.+)$/);
-    return m ? [m[1], m[2]] : [sentence];
+  // 만든 소리의 앞뒤 빈 곳을 잘라 낸다. 쉬는 틈은 말 차례(voice.js)가 정한다.
+  function trim(pcm, rate) {
+    const loud = 500, pad = Math.round(rate * .06); let a = 0, b = pcm.length - 1;
+    while (a < b && Math.abs(pcm[a]) < loud) a++;
+    while (b > a && Math.abs(pcm[b]) < loud) b--;
+    return b > a ? pcm.slice(Math.max(0, a - pad), Math.min(pcm.length, b + pad * 2)) : pcm;
   }
 
   function Natural({ native, picked, onState = () => {} }) {
@@ -46,6 +48,7 @@
     async function look() {
       if (!able) return report();
       try {
+        await caches.delete('nearby-clips'); // 앞뒤를 자르지 않은 옛 소리
         const n = (await (await caches.open(BOX)).keys()).length, all = Object.values(root.VoiceFiles.files).flat().length;
         if (state !== 'getting') state = n >= all ? (marked() >= 2 ? 'weak' : 'ready') : 'none'; // 만들다가 앱이 두 번 꺼졌으면 이 기기에는 무겁다
         have = new Set((await (await caches.open(CLIPS)).keys()).map(r => decodeURIComponent(r.url.slice(url('').length))));
@@ -68,7 +71,7 @@
         }
         if (data.type === 'clip' && busy?.id === data.id) {
           const job = busy; busy = null; mark(0);
-          const clip = { pcm: data.pcm, rate: data.rate };
+          const clip = { pcm: trim(data.pcm, data.rate), rate: data.rate };
           keepHot(job.key, clip); have.add(job.key); settle(job.key, clip); store(job.key, clip);
           report(); next();
         }
@@ -135,7 +138,7 @@
 
     // speechSynthesis와 같은 모양: speak, cancel, speaking
     return {
-      look, prepare, wake, pieces, NAMES,
+      look, prepare, wake, NAMES,
       get state() { return state; },
       ready,
       has: (text, rate) => have.has(tag(text, rate)),
@@ -163,6 +166,6 @@
       async drop() { wanted = []; busy = null; rest(); hot.clear(); have.clear(); state = 'none'; mark(0); await caches.delete(BOX); await caches.delete(CLIPS); report(); },
     };
   }
-  root.NaturalVoice = { Natural, aloud, pieces };
+  root.NaturalVoice = { Natural, aloud, trim };
   if (typeof module !== 'undefined') module.exports = root.NaturalVoice;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -87,11 +87,11 @@
   }
   const limitAt = (list, along) => list.find(x => along >= x.from - 10 && along <= x.to + 10)?.kmh ?? null;
   // 넘으면 바로 over. 말은 3km/h 넘게 3초 이상 이어질 때, 계속 넘으면 1분마다. 제한이 바뀌면 줄일 시간을 준다.
-  function speeding(st, v, limit, now) {
+  function speeding(st, v, limit, now, again = 60000) {
     if (limit !== st.limit) Object.assign(st, { limit, since: 0, said: -Infinity });
     const over = limit != null && v != null && Math.round(v) > limit;
     if (!over || v <= limit + 3) st.since = 0; else st.since ||= now;
-    const warn = !!st.since && now - st.since >= 3000 && now - st.said >= 60000;
+    const warn = !!st.since && now - st.since >= 3000 && now - st.said >= again;
     if (warn) st.said = now;
     return { over, warn };
   }
