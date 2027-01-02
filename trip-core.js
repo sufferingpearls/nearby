@@ -237,6 +237,19 @@
     return out.sort((a, b) => a.along - b.along || b.full - a.full).filter((r, i, all) => !all.slice(0, i).some(o => r.along - o.along < 400 || (o.name === r.name && r.along - o.along < 2000)));
   }
   const cameras = (list, route) => list.map(v => ({ v, n: nearest(route, v, 80) })).filter(x => x.n && /^https:/.test(x.v.url)).map(({ v, n }) => ({ name: v.name, url: v.url, along: n.along, lat: v.lat, lon: v.lon })).sort((a, b) => a.along - b.along);
+  // 국가교통정보센터(ITS) 응답을 앱이 쓰는 모양으로
+  function convert(json) {
+    const code = json?.header?.resultCode;
+    if (code != null && Number(code) !== 0) throw new Error('ITS 오류: ' + JSON.stringify(json.header));
+    const body = json?.body ?? json?.response?.body, items = body?.items ?? (Number(body?.totalCount) === 0 ? [] : null);
+    if (items == null) throw new Error('ITS 응답 형식이 예상과 다릅니다: ' + Object.keys(json || {}));
+    return [].concat(items.item ?? items).map(e => ({ lat: +(+e.coordY).toFixed(5), lon: +(+e.coordX).toFixed(5), type: e.eventType || '돌발', road: e.roadName || '', message: String(e.message || '').slice(0, 200), start: e.startDate || '' })).filter(e => e.lat > 32 && e.lat < 39.5 && e.lon > 124 && e.lon < 132.5);
+  }
+  function convertCctv(json) {
+    const items = json?.response?.data ?? json?.data;
+    if (items == null) throw new Error('CCTV 응답 형식이 예상과 다릅니다: ' + Object.keys(json?.response || json || {}));
+    return [].concat(items).map(v => ({ lat: +(+v.coordy).toFixed(5), lon: +(+v.coordx).toFixed(5), name: String(v.cctvname || 'CCTV').slice(0, 60), url: String(v.cctvurl || '') })).filter(v => v.lat > 32 && v.lat < 39.5 && v.url.startsWith('https:'));
+  }
   function events(list, route) {
     return list.map((e, i) => {
       const n = nearest(route, e, 60);
@@ -298,6 +311,6 @@
   const ahead = (items, along, within = Infinity) => items.filter(i => i.last >= along - 5 && i.along - along <= within);
   const counts = items => { const m = new Map(); for (const i of items) m.set(i.kind, (m.get(i.kind) || 0) + i.count); return [...m].sort((a, b) => b[1] - a[1]); };
 
-  const api = { nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, rests, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, approach, ahead, counts, len };
+  const api = { convert, convertCctv, nearest, simplify, slice, hazardQuery, overlap, fromOsm, moves, troubles, cellOf, cells, accidents, history, events, cameras, rests, sameRoad, limits, limitAt, speeding, weather, forecastPoints, atPassing, weatherItems, merge, key, approach, ahead, counts, len };
   if (typeof module !== 'undefined') module.exports = api; else root.TripCore = api;
 })(this);

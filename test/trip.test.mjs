@@ -41,7 +41,7 @@ assert.equal(T.key(m, 1)[0].title, '도로 공사 구간');
 assert.deepEqual(T.weather({ temperature_2m: 0, precipitation: 1, snowfall: 0, weather_code: 61, visibility: 9000, wind_gusts_10m: 5, is_day: 1 }), ['비가 얼어 결빙될 수 있습니다']);
 const e = T.events(convert({ header: { resultCode: 0 }, body: { items: [{ coordX: String(at(10, 100).lon), coordY: String(at(10, 100).lat), eventType: '공사', roadName: 'A길', message: '1차로 통제' }, { coordX: '128', coordY: '36' }] } }), route);
 assert.equal(e.length, 1); assert(e[0].level === 3 && e[0].text === 'A길: 1차로 통제');
-assert.throws(() => convert({ header: { resultCode: 11 } })); assert.throws(() => convert({}));
+assert.throws(() => convert({ header: { resultCode: 11 } })); assert.deepEqual(convert({ header: { resultCode: 0 }, body: { totalCount: 0 } }), []); assert.throws(() => convert({}));
 const csv = '\uFEFF사고지역관리번호,사고연도,사고유형구분,위치코드,사고다발지역시도시군구,사고지역위치명,사고건수,사상자수,사망자수,중상자수,경상자수,부상신고자수,위도,경도,폴리곤\r\n1,2024,보행어린이,5,전북 정읍시1,"전북특별자치도 정읍시 상동(한솔초등학교 부근)",3,3,0,0,3,0,35.560543,126.873488,"{ a: [1,2] }"\r\n2,2024,자전거,5,x,y,3,3,0,0,3,0,,,""\r\n';
 const built = compact(parseCSV(csv));
 assert.deepEqual(built.cells['71_253'], [[35.56054, 126.87349, '보행어린이', 2024, '한솔초등학교 부근', 3, 3, 0, 0]]);

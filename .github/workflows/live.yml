@@ -1,8 +1,7 @@
 name: 실시간 공사·사고
+# GitHub 서버에서는 교통정보센터에 연결되지 않아(2027-01-02 확인, 시간 초과) 예약 실행을 껐다. 앱이 휴대폰에서 직접 받는다.
 # ITS_KEY 비밀값이 있을 때만 동작한다. 결과는 live 브랜치에 커밋 하나로 덮어쓴다(Pages 재배포 없음).
 on:
-  schedule:
-    - cron: '*/15 * * * *'
   workflow_dispatch:
 permissions:
   contents: write

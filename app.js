@@ -753,7 +753,24 @@
     if (!sound) return setTimeout(done, Math.max(3500, text.length * 90));
     line.say(voiced(text, false, 9000), { cut: true, done: () => setTimeout(done, 700) }); // 다음 장면으로 넘어가기 전에도 한숨 쉰다
   });
-  const Trip = TripUI({ quiet: () => line.stop(), $, el, map, tell, mention, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), cover: () => cover(), prefs: () => mine });
+  // 국가교통정보센터 인증키. 이 기기의 브라우저에만 둔다.
+  let itsKey = ''; try { itsKey = localStorage.getItem('nearby-its') || ''; } catch {}
+  const drawIts = (text = itsKey ? '연결됨' : '') => { $('itsState').textContent = text; $('itsDrop').hidden = !itsKey; $('itsText').placeholder = itsKey ? '저장된 인증키 있음' : '교통정보센터 인증키'; };
+  $('itsForm').onsubmit = async e => {
+    e.preventDefault();
+    const typed = $('itsText').value.trim(), old = itsKey;
+    if (!typed && !itsKey) return drawIts('인증키를 붙여 넣으세요.');
+    itsKey = typed || itsKey; drawIts('연결해 보는 중…');
+    try {
+      const at = me || { lat: 37.5665, lon: 126.978 }, near = [-.1, .1].map(d => ({ lat: at.lat + d, lon: at.lon + d })), n = (await Trip.askIts({ pts: near }, new AbortController().signal)).length;
+      try { localStorage.setItem('nearby-its', itsKey); } catch {}
+      $('itsText').value = ''; drawIts(`연결됨. 지금 주변 약 10km에 공사·사고 ${n}건`);
+      if (nav?.route) Trip.load(nav, nav.along);
+    } catch (err) { itsKey = old; drawIts(err instanceof TypeError ? '휴대폰에서 직접 받지 못했습니다. 인터넷이 되는데도 그러면 교통정보센터가 웹앱의 접속을 막는 것입니다.' : /ITS 오류/.test(err.message) ? '교통정보센터가 인증키를 받아 주지 않았습니다. 키를 다시 확인하세요.' : `받지 못했습니다(${err.message.slice(0, 60)}).`); }
+  };
+  $('itsDrop').onclick = () => { itsKey = ''; try { localStorage.removeItem('nearby-its'); } catch {} drawIts('이 휴대폰에서 지웠습니다.'); };
+  drawIts();
+  const Trip = TripUI({ quiet: () => line.stop(), $, el, map, tell, mention, itsKey: () => itsKey, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), cover: () => cover(), prefs: () => mine });
   const Place = Here.HereUI({ tell, getJSON, overpass, loadAddress, meters, state: () => ({ me, dir: me?.dir, live: nav?.live, route: nav?.live ? nav.route : null, along: nav?.along || 0 }) });
   async function goLive() {
     if (!nav?.route || nav.live) return;
@@ -993,6 +1010,7 @@
     mine.noOffer = false; keep(); mapping(false); setTab('trip'); sheet(false); drawNatural.was = null; natural.look();
     $('offer').classList.add('now'); show('아래 파란 단추를 누르면 목소리를 받습니다. 약 150MB이니 와이파이를 권합니다.');
   }
+  if (new URLSearchParams(location.search).has('its')) { sheet(true); $('about').open = true; setTimeout(() => $('itsForm').scrollIntoView({ block: 'center' }), 400); }
   if (new URLSearchParams(location.search).has('voice')) natural.look().then(offerVoice);
   natural.look().then(getReady); // 지난 목적지를 부르는 말부터 준비한다
   drawMine(); drawVoices();

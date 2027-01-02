@@ -7,18 +7,8 @@ function get(path, q) {
   try { return JSON.parse(execFileSync('curl', ['-sS', '--fail', '--connect-timeout', '35', '--max-time', '80', '--retry', '1', '--retry-connrefused', '-K', '-'], { input: `url = "${url}"\n`, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'] })); }
   catch (e) { throw new Error('ITS 연결 실패: ' + String(e.stderr || e.message).replaceAll(process.env.ITS_KEY, '***').slice(0, 300)); }
 }
-export function convert(json) {
-  const code = json?.header?.resultCode;
-  if (code != null && Number(code) !== 0) throw new Error('ITS 오류: ' + JSON.stringify(json.header));
-  const items = json?.body?.items ?? json?.response?.body?.items;
-  if (items == null) throw new Error('ITS 응답 형식이 예상과 다릅니다: ' + Object.keys(json || {}));
-  return [].concat(items.item ?? items).map(e => ({ lat: +(+e.coordY).toFixed(5), lon: +(+e.coordX).toFixed(5), type: e.eventType || '돌발', road: e.roadName || '', message: String(e.message || '').slice(0, 200), start: e.startDate || '' })).filter(e => e.lat > 32 && e.lat < 39.5 && e.lon > 124 && e.lon < 132.5);
-}
-export function convertCctv(json) {
-  const items = json?.response?.data ?? json?.data;
-  if (items == null) throw new Error('CCTV 응답 형식이 예상과 다릅니다: ' + Object.keys(json?.response || json || {}));
-  return [].concat(items).map(v => ({ lat: +(+v.coordy).toFixed(5), lon: +(+v.coordx).toFixed(5), name: String(v.cctvname || 'CCTV').slice(0, 60), url: String(v.cctvurl || '') })).filter(v => v.lat > 32 && v.lat < 39.5 && v.url.startsWith('https:'));
-}
+import { createRequire } from 'node:module';
+export const { convert, convertCctv } = createRequire(import.meta.url)('../trip-core.js');
 if (process.argv[1]?.endsWith('live.mjs')) {
   const q = new URLSearchParams({ apiKey: process.env.ITS_KEY, type: 'all', eventType: 'all', minX: 124, maxX: 132.5, minY: 32, maxY: 39.5, getType: 'json' });
   const events = convert(get('eventInfo', q));

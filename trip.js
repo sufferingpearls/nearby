@@ -1,5 +1,5 @@
 // 경로 브리핑 화면: 자료 모으기, 3D로 미리 둘러보기, 이동 중 접근 경고, 사진, 통계
-function TripUI({ $, el, map, tell, mention, speech, quiet, getJSON, overpass, meters, mins, cover, onTour, onDraw, prefs }) {
+function TripUI({ $, el, map, tell, mention, itsKey, speech, quiet, getJSON, overpass, meters, mins, cover, onTour, onDraw, prefs }) {
   const T = TripCore, CHUNK = 10000, FIRST = 30000;
   const LIVE = 'https://raw.githubusercontent.com/sufferingpearls/nearby/live/';
   const FOCUS = { '차로 변경': /차로 변경|진출입|합류/, '유턴·P턴': /유턴|P턴/, 사고다발지: /사고다발지/, '학교 주변': /학교|어린이/, 방지턱: /방지턱|노면|비포장/, 공사: /공사/, '단속 카메라': /단속/ };
@@ -59,8 +59,20 @@ function TripUI({ $, el, map, tell, mention, speech, quiet, getJSON, overpass, m
     add(c, found);
     return `${found.length}곳 (${info.years[0]}~${info.years[info.years.length - 1]}년 자료)`;
   }
+  // 인증키를 이 휴대폰에 넣어 두었으면 교통정보센터에 직접 묻는다(경로를 감싸는 네모 범위만 보낸다). 키는 다른 곳으로 보내지 않는다.
+  async function its(path, route, more, signal) {
+    const lat = route.pts.map(p => p.lat), lon = route.pts.map(p => p.lon), low = a => a.reduce((x, y) => Math.min(x, y)), high = a => a.reduce((x, y) => Math.max(x, y));
+    const box = { minX: low(lon) - .01, maxX: high(lon) + .01, minY: low(lat) - .01, maxY: high(lat) + .01 }; for (const k in box) box[k] = box[k].toFixed(2);
+    return getJSON(`https://openapi.its.go.kr:9443/${path}?` + new URLSearchParams({ apiKey: itsKey(), ...more, ...box, getType: 'json' }), { referrerPolicy: 'no-referrer' }, 20000, signal);
+  }
+  const askIts = async (route, signal) => T.convert(await its('eventInfo', route, { type: 'all', eventType: 'all' }, signal));
   async function live(c, signal) {
     c.liveAt = Date.now();
+    if (itsKey()) {
+      const found = T.events(await askIts(c.route, signal), c.route);
+      c.age = 0; c.raw = c.raw.filter(i => !i.live); add(c, found);
+      return `${found.length}건 (방금 받은 자료)`;
+    }
     const r = await fetch(LIVE + 'events.json', { signal, cache: 'no-cache' });
     if (r.status === 404) throw missing('자료 연결 전');
     const j = await r.json(), age = Math.round((Date.now() - Date.parse(j.updated)) / 60000);
@@ -84,6 +96,12 @@ function TripUI({ $, el, map, tell, mention, speech, quiet, getJSON, overpass, m
     return first === full || !full ? `${say(first)}입니다.${list[1] ? ` 그다음은 ${say(list[1])}입니다.` : ''}` : `${say(first)}, ${say(full)}입니다.`;
   }
   async function cctv(c, signal) {
+    if (itsKey()) {
+      const all = await Promise.allSettled(['ex', 'its'].map(type => its('cctvInfo', c.route, { type, cctvType: 4 }, signal).then(T.convertCctv))), got = all.filter(a => a.status === 'fulfilled');
+      if (!got.length) throw all[0].reason;
+      c.cams = T.cameras(got.flatMap(a => a.value), c.route);
+      return `${c.cams.length}곳`;
+    }
     const r = await fetch(LIVE + 'cctv.json', { signal, cache: 'no-cache' });
     if (r.status === 404) throw missing('자료 연결 전');
     c.cams = T.cameras((await r.json()).cameras, c.route);
@@ -408,7 +426,7 @@ function TripUI({ $, el, map, tell, mention, speech, quiet, getJSON, overpass, m
     const rest = restAhead(along)[0];
     $('restNext').textContent = rest && rest.along - along < 50000 ? `${rest.name} ${T.len(rest.along - along)}` : '';
     if (moving() && $('cardBody').querySelector('video')) { $('card').hidden = true; $('cardBody').replaceChildren(); }
-    if (Date.now() - c.liveAt > 600000) safe('실시간 공사·사고', live(c, c.nav.ctrl.signal)); // 10분마다 새로 받는다
+    if (Date.now() - c.liveAt > (itsKey() ? 180000 : 600000)) safe('실시간 공사·사고', live(c, c.nav.ctrl.signal)); // 직접 받으면 3분, 아니면 10분마다
     const pictured = sight(c, along);
     if (c.upto < c.route.total && c.upto - along < 5000 && Date.now() >= (c.nextTry || 0)) safe('길 위 시설', hazards(c, Math.max(c.upto, along)));
     $('ahead').replaceChildren(...T.ahead(c.items, along).filter(i => i.level > 1 && i.id !== pictured).slice(0, 3).map(i => el('li', {}, badge(i), `${i.along > along ? meters(i.along - along) + ' 앞' : '지금 구간'}: ${i.title}`)));
@@ -449,5 +467,5 @@ function TripUI({ $, el, map, tell, mention, speech, quiet, getJSON, overpass, m
   $('sightImg').onerror = () => { $('sight').hidden = true; };
   const items = () => cur?.items || [];
   const open = id => { const i = items().find(i => String(i.id) === String(id)); if (i) { stopTour(); look(i); card(i); } };
-  return { script, FOCUS: Object.keys(FOCUS), items, open, answer, rests: () => cur?.rests || [], restText, showWhole, photoBox: box, limit: along => cur ? T.limitAt(cur.limits, along) : null, fit, load, clear, brief, move, aheadText, stopTour };
+  return { askIts, script, FOCUS: Object.keys(FOCUS), items, open, answer, rests: () => cur?.rests || [], restText, showWhole, photoBox: box, limit: along => cur ? T.limitAt(cur.limits, along) : null, fit, load, clear, brief, move, aheadText, stopTour };
 }
