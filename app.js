@@ -323,11 +323,12 @@
   // 나에게 맞춘 설정과 기록. 이 기기의 브라우저에만 둔다.
   const BASE = ['집', '회사'];
   const LOUD = [.15, .3, .5, .75, 1];
-  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5, skip: false, chatty: false, always: false, noOffer: false, places: {}, theme: '' });
+  const MINE = 'nearby-me', fresh = () => ({ beginner: false, focus: [], trouble: [], recent: [], voice: '', rate: 1, volume: .5, skip: false, chatty: false, always: false, noOffer: false, cast: 1, places: {}, theme: '' });
   let mine = fresh();
   try {
     const s = JSON.parse(localStorage.getItem(MINE) || '{}'), spots = a => (Array.isArray(a) ? a : []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon));
-    mine = { beginner: s.beginner === true, chatty: s.chatty === true, always: s.always === true, noOffer: s.noOffer === true, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5, skip: s.skip === true, theme: ['light', 'dark'].includes(s.theme) ? s.theme : '', places: Object.fromEntries(BASE.flatMap(n => spots([s.places?.[n]]).map(p => [n, { name: n, lat: p.lat, lon: p.lon, at: String(p.at || '') }]))) };
+    if (s.cast !== 1 && s.voice === 'ai:0') s.voice = 'ai:3'; // 저절로 골라졌던 옛 기본 목소리만 새 기본으로
+    mine = { cast: 1, beginner: s.beginner === true, chatty: s.chatty === true, always: s.always === true, noOffer: s.noOffer === true, focus: (Array.isArray(s.focus) ? s.focus : []).filter(x => typeof x === 'string'), trouble: spots(s.trouble), recent: spots(s.recent).filter(p => typeof p.name === 'string'), voice: typeof s.voice === 'string' ? s.voice : '', rate: [.9, 1, 1.15].includes(s.rate) ? s.rate : 1, volume: LOUD.includes(s.volume) ? s.volume : .5, skip: s.skip === true, theme: ['light', 'dark'].includes(s.theme) ? s.theme : '', places: Object.fromEntries(BASE.flatMap(n => spots([s.places?.[n]]).map(p => [n, { name: n, lat: p.lat, lon: p.lon, at: String(p.at || '') }]))) };
   } catch {}
   const keep = () => { try { localStorage.setItem(MINE, JSON.stringify(mine)); } catch {} };
   function remember(p) {
@@ -367,7 +368,7 @@
   function drawVoices() {
     const list = Core.voices(window.speechSynthesis?.getVoices() || []), opt = (value, textContent) => el('option', { value, textContent, selected: value === mine.voice });
     const own = natural.state === 'ready' ? [Object.assign(el('optgroup', { label: '자연스러운 목소리' }), {})] : [];
-    own[0]?.append(...natural.NAMES.map((n, i) => opt('ai:' + i, n)));
+    own[0]?.append(...natural.NAMES.map((n, i) => opt('ai:' + i, n)).sort((a, b) => (b.value === 'ai:' + natural.BEST) - (a.value === 'ai:' + natural.BEST)));
     const phone = (list.length ? list : [{ voiceURI: '', name: '기기 기본 목소리' }]).map((v, i) => opt(v.voiceURI, v.name + (i || !list.length || own.length ? '' : ' (추천)')));
     $('voice').replaceChildren(...own, ...(own.length ? [Object.assign(el('optgroup', { label: '기기 목소리' }))] : phone));
     if (own.length) $('voice').lastChild.append(...phone);
@@ -383,7 +384,7 @@
     const was = drawNatural.was;
     if (was === state) return;
     drawNatural.was = state; // 먼저 적어 둔다. 아래에서 부르는 일이 다시 여기로 온다
-    if (was === 'getting' && state === 'ready') { mine.voice = 'ai:0'; keep(); show('자연스러운 목소리로 바꿨습니다.'); speak('자연스러운 목소리로 바꿨습니다.', false, 15000); getReady(); }
+    if (was === 'getting' && state === 'ready') { mine.voice = 'ai:' + natural.BEST; keep(); show('자연스러운 목소리로 바꿨습니다.'); speak('자연스러운 목소리로 바꿨습니다.', false, 15000); getReady(); }
     drawVoices();
   }
   let nav = null, flight = 0, wake = null, hush = 0;

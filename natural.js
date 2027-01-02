@@ -1,7 +1,7 @@
 // 자연스러운 목소리: 안내 문장을 미리 소리로 만들어 두고 재생한다. 없는 문장은 기기 목소리로 말한다.
 (function (root) {
-  const BOX = 'nearby-voice', CLIPS = 'nearby-clips-2', KEEP = 220, IDLE = 180000, FLAG = 'nearby-voice-run';
-  const NAMES = ['여성 1', '여성 2, 밝음', '여성 3', '여성 4, 차분', '여성 5', '여성 6', '남성 1', '남성 2', '남성 3', '남성 4, 낮음'];
+  const BOX = 'nearby-voice', CLIPS = 'nearby-clips-3', KEEP = 220, IDLE = 180000, FLAG = 'nearby-voice-run';
+  const NAMES = ['여성 1', '여성 2, 밝음', '여성 3', '여성 4, 산뜻 (추천)', '여성 5', '여성 6', '남성 1', '남성 2', '남성 3', '남성 4, 낮음'], BEST = 3, LIVELY = 1.08; // 소개 영상과 같은 목소리와 빠르기
 
   // 숫자와 영문을 소리 나는 대로 적는다
   const ONES = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'], PURE = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉'], TENS = ['', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔'];
@@ -36,7 +36,7 @@
 
   function Natural({ native, picked, onState = () => {} }) {
     const AC = root.AudioContext || root.webkitAudioContext, able = !!(AC && root.caches && root.Worker && root.WebAssembly && root.crypto?.subtle);
-    let worker = null, state = 'none', part = 0, seq = 0, busy = null, idle = 0, ctx = null, source = null, turn = 0, speaking = false, quiet = 0;
+    let worker = null, state = 'none', part = 0, seq = 0, busy = null, idle = 0, ctx = null, source = null, turn = 0, speaking = false, quiet = 0, slow = 0; // slow: 소리 1초를 만드는 데 걸린 초
     let wanted = [], have = new Set(), total = 0;
     const waiting = new Map(), hot = new Map(); // 기다리는 사람, 메모리에 둔 소리
     const report = () => onState({ state, part, able, done: total - wanted.length - (busy ? 1 : 0), total });
@@ -48,7 +48,7 @@
     async function look() {
       if (!able) return report();
       try {
-        await caches.delete('nearby-clips'); // 앞뒤를 자르지 않은 옛 소리
+        await caches.delete('nearby-clips'); await caches.delete('nearby-clips-2'); // 예전 방식으로 만든 소리
         const n = (await (await caches.open(BOX)).keys()).length, all = Object.values(root.VoiceFiles.files).flat().length;
         if (state !== 'getting') state = n >= all ? (marked() >= 2 ? 'weak' : 'ready') : 'none'; // 만들다가 앱이 두 번 꺼졌으면 이 기기에는 무겁다
         have = new Set((await (await caches.open(CLIPS)).keys()).map(r => decodeURIComponent(r.url.slice(url('').length))));
@@ -70,7 +70,7 @@
           wanted = []; return fail(data.error);
         }
         if (data.type === 'clip' && busy?.id === data.id) {
-          const job = busy; busy = null; mark(0);
+          const job = busy; busy = null; mark(0); if (!job.first) slow = (Date.now() - job.at) / 1000 / Math.max(.5, data.pcm.length / data.rate) * 8 / job.steps;
           const clip = { pcm: trim(data.pcm, data.rate), rate: data.rate };
           keepHot(job.key, clip); have.add(job.key); settle(job.key, clip); store(job.key, clip);
           report(); next();
@@ -105,8 +105,10 @@
       if (!job) { total = 0; report(); idle = setTimeout(rest, IDLE); return; } // 할 일이 없으면 메모리를 돌려준다
       if (have.has(job.key)) return next();
       if (!worker) mark(marked() + 1);
-      busy = { ...job, id: ++seq };
-      crew().postMessage({ type: 'speak', id: busy.id, text: job.text, who: picked(), speed: job.rate, steps: 5 });
+      // 기다리는 사람이 있거나 느린 기기면 빨리, 미리 만들 때는 곱게
+      const steps = waiting.has(job.key) || slow > 1 ? 5 : 8;
+      busy = { ...job, id: ++seq, steps, at: Date.now(), first: !worker };
+      crew().postMessage({ type: 'speak', id: busy.id, text: job.text, who: picked(), speed: job.rate * (picked() === BEST ? LIVELY : 1), steps });
     }
     const job = (text, rate) => ({ key: tag(text, rate), text: aloud(text), rate });
     // 미리 만들어 둘 문장들. 앞에 있는 것부터 만든다.
@@ -138,7 +140,7 @@
 
     // speechSynthesis와 같은 모양: speak, cancel, speaking
     return {
-      look, prepare, wake, NAMES,
+      look, prepare, wake, NAMES, BEST,
       get state() { return state; },
       ready,
       has: (text, rate) => have.has(tag(text, rate)),
@@ -161,7 +163,7 @@
         }).catch(e => { console.warn(e); if (me === turn) { speaking = false; native.speak(u); } });
       },
       release() { clearTimeout(quiet); session('auto'); }, // 마이크를 쓰기 전에
-      download() { if (!able || state === 'getting') return; state = 'getting'; part = 0; report(); crew().postMessage({ type: 'download' }); },
+      download() { if (!able || state === 'getting') return; try { ctx ||= new AC(); ctx.resume().catch(() => {}); } catch {} state = 'getting'; part = 0; report(); crew().postMessage({ type: 'download' }); },
       retry() { mark(0); state = 'none'; return look(); },
       async drop() { wanted = []; busy = null; rest(); hot.clear(); have.clear(); state = 'none'; mark(0); await caches.delete(BOX); await caches.delete(CLIPS); report(); },
     };
