@@ -53,9 +53,11 @@
     $('map').textContent = '이 브라우저에서는 지도를 그릴 수 없습니다. 내 위치와 추천 목록은 쓸 수 있습니다.';
   }
   // 바탕 지도의 색을 낮춰 경로, 이정표, 주의 구간이 먼저 보이게 한다. 밤 화면이면 지도도 어둡게.
-  const DAY = { land: '#e9ecf0', water: '#bccbdc', park: '#dbe5dd', use: '#e2e6eb', block: '#f3f5f8', edge: '#cdd3db', major: '#ffffff', minor: '#fafbfc', text: '#2a303a', halo: '#f6f7f9', solid: '#f7f8fa' };
+  const DAY = { land: '#edf0f0', water: '#a8cbe8', park: '#cde4cd', use: '#e4e9ea', block: '#f3f5f8', edge: '#cdd3db', major: '#ffffff', minor: '#fafbfc', text: '#2a303a', halo: '#f6f7f9', solid: '#ffffff' };
   const NIGHT = { land: '#11141a', water: '#0a1a2c', park: '#141d1a', use: '#151920', block: '#1a1f27', edge: '#0c0f14', major: '#3b4451', minor: '#272e38', text: '#c3cad6', halo: '#0c0f14', solid: '#232a35' };
-  const night = () => { const t = document.documentElement.style.colorScheme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+  const night = () => document.documentElement.style.colorScheme === 'dark';
+  // 자동이면 휴대폰 설정이 아니라 지금 있는 곳의 해를 따른다. 위치를 모르면 서울.
+  const sunNow = () => Core.sun(me || { lat: 37.5663, lon: 126.9779 }, Date.now());
   // 운전 중에도 읽히게 도로명과 지명 글자를 키운다.
   const SIZES = [[/^highway-name-major/, [12, 13, 15, 16, 17, 20]], [/^highway-name-minor/, [15, 13, 18, 17]], [/^label_(other|village)/, [9, 12, 14, 15, 17, 18]], [/^label_town/, [7, 13, 12, 17]]];
   function repaint() {
@@ -77,9 +79,14 @@
       else if (type === 'symbol' && !/shield/.test(id)) { set(id, 'text-color', c.text); set(id, 'text-halo-color', c.halo); set(id, 'text-halo-width', 1.6); const size = SIZES.find(x => x[0].test(id)); if (size) map.setLayoutProperty(id, 'text-size', ['interpolate', ['linear'], ['zoom'], ...size[1]]); }
     }
     if (map.getLayer('solid')) set('solid', 'fill-extrusion-color', c.solid);
-    map.setSky(night() ? { 'sky-color': '#05070b', 'horizon-color': '#1a2230', 'sky-horizon-blend': .7, 'atmosphere-blend': 0 } : { 'sky-color': '#a9c3e6', 'horizon-color': '#eef2f7', 'sky-horizon-blend': .8, 'atmosphere-blend': 0 });
-    map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: night() ? .15 : .25 });
+    sunlight();
     RouteMap.theme(map, night());
+  }
+  // 하늘색과 건물에 드는 빛. 낮에는 실제 해의 방향에서 비추고, 해 뜰 무렵과 질 무렵에는 노을빛이 돈다.
+  function sunlight() {
+    const s = sunNow(), dark = night(), glow = s.alt > -6 && s.alt < 8;
+    map.setSky({ 'sky-horizon-blend': dark ? .7 : .8, 'atmosphere-blend': 0, ...(dark ? { 'sky-color': '#05070b', 'horizon-color': glow ? '#3a2c33' : '#1a2230' } : glow ? { 'sky-color': '#8fa9cf', 'horizon-color': '#f6cfae' } : { 'sky-color': '#7fb2e8', 'horizon-color': '#e8f1fa' }) });
+    map.setLight(dark || s.alt <= 0 ? { anchor: 'viewport', position: [1.15, 210, 30], color: '#ffffff', intensity: dark ? .15 : .25 } : { anchor: 'map', position: [1.3, s.dir, 40], color: glow ? '#fff0e0' : '#ffffff', intensity: .3 });
   }
   function applyDim() {
     $('dim').ariaPressed = String(!flat);
@@ -282,6 +289,7 @@
     if (map) { if (meDot) meDot.setLngLat([me.lon, me.lat]); else meDot = pin(me, el('div', { className: 'me' })).setRotationAlignment('map').setPitchAlignment('map'); }
     if (nav) { drawAreas(); navMove(); drawSpeed(); if (tired && nav?.route) tell(`쉬지 않고 ${mins(trek.sum / 1000)} 운전했습니다. ${Trip.restText(nav.along) || '안전한 곳에서'} 쉬어 가세요.`, true); return; }
     if (first) {
+      dress(); // 이제 위치를 아니 그곳의 해에 맞춘다
       if (!sel?.place) select({ ...me, mine: true });
     } else {
       drawAreas();
@@ -927,10 +935,15 @@
   $('rate').value = String(mine.rate);
   $('rate').onchange = e => { mine.rate = +e.target.value; sample(); };
   $('tryVoice').onclick = sample;
-  const dress = () => { document.documentElement.style.colorScheme = mine.theme; if (ready) repaint(); };
+  function dress() {
+    const look = mine.theme || (sunNow().alt < -3 ? 'dark' : 'light'), was = document.documentElement.style.colorScheme;
+    document.documentElement.style.colorScheme = look;
+    if (ready) look === was ? sunlight() : repaint();
+  }
   $('theme').value = mine.theme;
   $('theme').onchange = e => { mine.theme = e.target.value; keep(); dress(); };
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress);
+  setInterval(dress, 120000); // 해가 뜨고 지면 운전 중에도 바뀐다
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) dress(); });
   dress();
   // 판이 지도를 덮는 만큼 지도의 중심을 밀어 올린다.
   const wide = matchMedia('(min-width:800px)');

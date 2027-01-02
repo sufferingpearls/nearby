@@ -359,6 +359,16 @@
   }
   // '스타벅스 강남점'처럼 지점 이름으로 못 찾으면 이렇게 바꿔 한 번 더 찾는다.
   const looser = q => { const m = q.trim().match(/^(.+?)\s+(\S+)점$/); return !m ? '' : /^(본|지|분|직영)$/.test(m[2]) ? m[1] : `${m[1]} ${m[2]}`; };
+  // 그 시각 그곳의 해: 지평선 위 높이(alt)와 북쪽에서 시계 방향으로 잰 방향(dir), 도 단위.
+  function sun(p, time) {
+    const r = Math.PI / 180, d = time / 864e5 - 10957.5, g = (357.529 + .98560028 * d) * r, q = 280.459 + .98564736 * d;
+    const L = (q + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * r, e = (23.439 - 3.6e-7 * d) * r;
+    const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+    const h = ((280.46061837 + 360.98564736629 * d + p.lon) % 360) * r - ra, lat = p.lat * r;
+    const alt = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(h));
+    const dir = Math.atan2(-Math.sin(h) * Math.cos(dec), Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.cos(h) * Math.sin(lat));
+    return { alt: alt / r, dir: (dir / r + 360) % 360 };
+  }
   // '맛집', '카페'처럼 종류를 말한 것인가. 아니면 가려는 곳의 이름으로 본다.
   const isKind = q => !!interest(q.trim()) || /(맛집|카페|식당|술집|놀거리|볼거리|놀\s?곳|갈\s?만한\s?곳)$/.test(q.trim());
   function find(places, from, q) {
@@ -403,6 +413,6 @@
     const to = p(q.get('to')), from = p(q.get('from'));
     return to && !(q.has('from') && !from) ? { to, from, mode: q.get('by') === 'walk' ? 'walk' : 'car' } : null;
   }
-  const api = { picks, looser, isKind, roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
+  const api = { sun, picks, looser, isKind, roadAt, townOf, packTrip, openTrip, spoken, speedOf, driving, voices, carLinks, toRoute, toRoutes, pointAt, bearing, progress, command, find, GROUPS, INTERESTS, match, fromTiles, distance, direction, away, query, parse, recommend, nearby, ring, middle, hoursText };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(this);

@@ -136,4 +136,11 @@ for (const s of ['전체 경로 보여줘', '전체경로보기', '길 전체 �
   assert.equal(seen.length, 1); assert(seen[0].past && seen[0].area.includes('경주시'));
   assert.equal(C.looser('스타벅스 강남점'), '스타벅스 강남'); assert.equal(C.looser('성심당 본점'), '성심당'); assert.equal(C.looser('강남역'), '');
 }
+{ // 해: 서울의 2027년 1월 2일은 07:47에 뜨고 17:25에 진다. 정오 무렵 높이 약 29도, 남쪽.
+  const { sun } = require('../core.js'), p = { lat: 37.5663, lon: 126.9779 }, at = t => sun(p, Date.parse(`2027-01-02T${t}:00+09:00`));
+  assert(Math.abs(at('07:47').alt + .8) < .8 && Math.abs(at('17:25').alt + .8) < .8);
+  assert(Math.abs(at('12:36').alt - 29.5) < 1 && Math.abs(at('12:36').dir - 180) < 2);
+  assert(at('00:30').alt < -60 && at('09:00').dir < 150 && at('16:00').dir > 215);
+  assert(Math.abs(sun(p, Date.parse('2027-06-21T12:35:00+09:00')).alt - 75.9) < 1);
+}
 console.log('ok');
