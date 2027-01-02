@@ -416,6 +416,12 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
     if (near.move && d < 150) return near.say && tell(near.say, true);
     tell(`${d > 15 ? meters(d) + ' 앞' : '지금'}, ${near.title.replace(': ', ', ')}. ${near.say || (c.mode === 'car' ? '' : near.text)}`.trim(), true);
   }
+  // 이 길에서 말하게 될 문장들. 자연스러운 목소리가 미리 만들어 둔다.
+  function script(along, live) {
+    if (!cur) return [];
+    const warn = T.ahead(cur.items, along).filter(i => i.level > 1).map(i => [i.along, `500미터 앞, ${i.title.replace(': ', ', ')}. ${i.say || (cur.mode === 'car' ? '' : i.text)}`.trim()]);
+    return live ? warn : [[-2, `${cur.nav.to.name}까지 경로 브리핑입니다. ${summary()}`], ...T.key(cur.items).map(i => [-1, `${i.along < 100 ? '출발하자마자' : `출발 후 ${meters(i.along)}`}, ${i.title.replace(': ', ', ')}. ${i.text}`]), ...warn];
+  }
   function aheadText(along) {
     const a = cur ? T.ahead(cur.items, along).slice(0, 3) : [];
     return a.length ? a.map(i => `${i.along > along ? meters(i.along - along) + ' 앞' : '지금 구간'} ${i.title}`).join('. ') + '.' : '앞쪽에 확인된 위험 지점이 없습니다.';
@@ -436,5 +442,5 @@ function TripUI({ $, el, map, tell, speech, quiet, getJSON, overpass, meters, mi
   $('sightImg').onerror = () => { $('sight').hidden = true; };
   const items = () => cur?.items || [];
   const open = id => { const i = items().find(i => String(i.id) === String(id)); if (i) { stopTour(); look(i); card(i); } };
-  return { FOCUS: Object.keys(FOCUS), items, open, answer, rests: () => cur?.rests || [], restText, showWhole, photoBox: box, limit: along => cur ? T.limitAt(cur.limits, along) : null, fit, load, clear, brief, move, aheadText, stopTour };
+  return { script, FOCUS: Object.keys(FOCUS), items, open, answer, rests: () => cur?.rests || [], restText, showWhole, photoBox: box, limit: along => cur ? T.limitAt(cur.limits, along) : null, fit, load, clear, brief, move, aheadText, stopTour };
 }

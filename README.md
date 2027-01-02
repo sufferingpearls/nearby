@@ -22,7 +22,7 @@
 휴대폰: https://sufferingpearls.github.io/nearby/ (GitHub Pages). `index.html`을 파일로 직접 열면 지도가 막힐 수 있다.
 
 ## 테스트
-    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js
+    node test/core.test.js && node test/trip.test.mjs && node test/voice.test.js && node test/natural.test.js
 
 ## 공공자료 연결
 1. 사고다발지 이력: [전국교통사고다발지역표준데이터](https://www.data.go.kr/data/15029185/standard.do)의 CSV를 받아 `node tools/build-data.mjs 파일.csv`. 또는 같은 페이지에서 활용신청한 인증키를 저장소 비밀값 `DATA_GO_KR_KEY`로 넣고 Actions의 "사고다발지 이력"을 실행한다.
@@ -57,6 +57,8 @@
 ## 화면 이동
 
 첫 화면에서는 목적지를 먼저 묻는다(이름만 적으면 바로 경로). 출발지는 내 위치이고, 위치를 모를 때만 묻는다. 출발지든 목적지든 같은 이름이 여러 곳이면 후보(최대 6곳, 안내 중에는 3곳)를 번호와 함께 보여 주고 고르게 한다. 한 곳에 딸린 정류장은 하나로 묶으므로 후보가 하나면 묻지 않는다. '전체 경로'를 누르면 판을 접고 경로 전체를 크게 보여 준다.
+
+어느 화면에서든 지도를 누르면 판을 접고 지도만 보여 준다(안내 중에는 다음 회전만 남긴다). 첫 화면에서는 그 상태에서 건물을 한 번 더 누르면 그곳의 정보가 나온다.
 
 첫 화면 → 경로 → (브리핑) → 안내. 왼쪽 위 ‹ 와 휴대폰의 뒤로 가기는 같은 동작으로 한 단계만 돌아간다. 안내를 종료하면 경로 화면으로 돌아와 이어서 갈 수 있다.
 
@@ -97,3 +99,9 @@
 ## 낮과 밤
 
 화면 '낮밤 자동'은 휴대폰의 다크 모드가 아니라 지금 위치에서 계산한 해의 높이를 따른다(`Core.sun`). 낮에는 실제 해의 방향에서 건물에 빛이 든다.
+
+## 자연스러운 목소리
+
+기기 목소리 대신 [Supertonic 3](https://huggingface.co/Supertone/supertonic-3)(Supertone, OpenRAIL-M)를 휴대폰 안에서 돌린다. 설정에서 받기를 눌러야 받고, 모델은 이 저장소에 두지 않고 공개 npm 꾸러미를 CDN에서 받아 SHA-256을 대조한다(`voice-files.js`).
+
+경로가 정해지면 `voice-worker.js`가 그 길의 안내 문장을 미리 만들어 Cache Storage에 둔다. 급한 회전 안내는 만들어 둔 소리가 없으면 기다리지 않고 기기 목소리로 말한다. 할 일이 없으면 3분 뒤 메모리를 비우고, 만들다가 앱이 두 번 꺼지면 더 시도하지 않는다.

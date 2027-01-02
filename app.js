@@ -37,10 +37,14 @@
     });
     map.on('dragstart', () => { if (nav) { nav.follow = false; stopPreview(); } });
     map.on('click', e => {
-      if (nav) { // 경로를 보는 중에는 주의표지만 누를 수 있다
+      if (e.originalEvent.target !== map.getCanvas()) return; // 표식은 저마다 누르는 일이 따로 있다
+      if (nav) { // 경로를 보는 중에는 주의표지를 누르면 설명, 그 밖에는 지도만 보기
         const hit = ready && map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ['r-warn'] })[0];
-        return hit && Trip.open(hit.properties.id);
+        if (!hit) return mapping(true);
+        mapping(false); return Trip.open(hit.properties.id);
       }
+      if (!document.body.classList.contains('mapping')) return mapping(true); // 첫 번째는 지도만 보기, 그 상태에서 누르면 그곳의 정보
+      mapping(false);
       // 기울어진 화면에서는 건물 벽을 누르면 그 뒤쪽 땅의 좌표가 나온다. 건물을 맞혔으면 그 건물의 위치를 쓴다.
       const hit = ready && !flat && map.getLayer('solid') ? map.queryRenderedFeatures(e.point, { layers: ['solid'] })[0] : null;
       const at = hit ? Core.middle(hit.geometry) : { lat: e.lngLat.lat, lon: e.lngLat.wrap().lng };
@@ -357,8 +361,24 @@
   }
   function markBase(name, p, at) { mine.places[name] = { name, lat: p.lat, lon: p.lon, at }; keep(); drawMine(); tell(`${name} 위치를 등록했습니다. ${at}.`); }
   function drawVoices() {
-    const list = Core.voices(window.speechSynthesis?.getVoices() || []);
-    $('voice').replaceChildren(...(list.length ? list : [{ voiceURI: '', name: '기기 기본 목소리' }]).map((v, i) => el('option', { value: v.voiceURI, textContent: v.name + (i || !list.length ? '' : ' (추천)'), selected: v.voiceURI === mine.voice })));
+    const list = Core.voices(window.speechSynthesis?.getVoices() || []), opt = (value, textContent) => el('option', { value, textContent, selected: value === mine.voice });
+    const own = natural.state === 'ready' ? [Object.assign(el('optgroup', { label: '자연스러운 목소리' }), {})] : [];
+    own[0]?.append(...natural.NAMES.map((n, i) => opt('ai:' + i, n)));
+    const phone = (list.length ? list : [{ voiceURI: '', name: '기기 기본 목소리' }]).map((v, i) => opt(v.voiceURI, v.name + (i || !list.length || own.length ? '' : ' (추천)')));
+    $('voice').replaceChildren(...own, ...(own.length ? [Object.assign(el('optgroup', { label: '기기 목소리' }))] : phone));
+    if (own.length) $('voice').lastChild.append(...phone);
+  }
+  // 자연스러운 목소리: 받기 단추와 지금 상태
+  function drawNatural({ state, part, able, done, total }) {
+    $('naturalRow').hidden = !able;
+    $('getVoice').hidden = state === 'ready'; $('getVoice').disabled = state === 'getting'; $('dropVoice').hidden = state !== 'ready' && state !== 'weak';
+    $('getVoice').textContent = state === 'getting' ? `받는 중 ${Math.round(part * 100)}%` : state === 'weak' ? '다시 해 보기' : state === 'broken' ? '이어서 받기' : '자연스러운 목소리 받기 (약 150MB)';
+    $('voiceState').textContent = state === 'getting' ? '이 화면을 켜 두세요.' : state === 'broken' ? '받다가 끊겼습니다. 받은 곳부터 이어서 받습니다.' : state === 'weak' ? '이 기기에서 만들기가 벅차 기기 목소리로 안내합니다.' : state === 'ready' ? (total ? `안내 문장 준비 ${done}/${total}` : '') : '처음 한 번만 받습니다. 와이파이를 권합니다.';
+    const was = drawNatural.was;
+    if (was === state) return;
+    drawNatural.was = state; // 먼저 적어 둔다. 아래에서 부르는 일이 다시 여기로 온다
+    if (was === 'getting' && state === 'ready') { mine.voice = 'ai:0'; keep(); show('자연스러운 목소리로 바꿨습니다.'); speak('자연스러운 목소리로 바꿨습니다.', false, 15000); getReady(); }
+    drawVoices();
   }
   let nav = null, flight = 0, wake = null, hush = 0;
   function setTab(name) {
@@ -398,7 +418,7 @@
     if (!mine.sayTown || Date.now() - news.at > 30000) { news = null; return; }
     if (ahead < Math.max(250, (me?.speed || 0) * 18) || line.busy() || $('mic').ariaPressed === 'true' || document.body.classList.contains('touring')) return;
     const [big, small] = news.name.split(' ');
-    speak(`이제 ${small && news.from.split(' ')[0] === big ? small : news.name}입니다.`, true);
+    speak(`이제 ${small && news.from.split(' ')[0] === big ? small : news.name}입니다.`, true, 9000);
     said.set(news.name, Date.now()); news = null;
   }
   const showTown = name => { if ($('town').textContent !== name) $('town').textContent = name; const hide = !name || !nav?.live || opened(); if ($('town').hidden !== hide) $('town').hidden = hide; }; // 달라질 때만 바꾼다(판을 감시하는 label과 서로 부르지 않게)
@@ -420,7 +440,15 @@
   $('toNear').onclick = () => setTab('near');
   $('toTrip').onclick = () => setTab('trip');
   // plan: 출발 전 살펴보기, live: 안내 중. 단계에 맞는 단추만 보인다.
+  // 지도만 보기: 판을 모두 접고 작은 단추 하나만 남긴다. 안내 중에는 다음 회전도 남긴다.
+  function mapping(on) {
+    if (document.body.classList.contains('mapping') === on) return;
+    if (on) { document.activeElement?.blur?.(); $('unmap').textContent = picking ? '목록 보기' : nav ? (nav.live ? '안내 보기' : '경로 보기') : document.body.dataset.tab === 'near' ? '추천 보기' : '어디로 갈까요?'; if (!nav?.live) show(''); }
+    document.body.classList.toggle('mapping', on); $('unmap').hidden = !on;
+  }
+  $('unmap').onclick = () => { mapping(false); if (!nav && !picking && document.body.dataset.tab === 'trip') $('ask').focus(); };
   function stage(name) {
+    mapping(false);
     document.body.classList.remove('whole');
     $('shareBox').hidden = true;
     document.body.dataset.nav = name;
@@ -447,10 +475,32 @@
   // 한 문장씩 나눠 말해 문장 사이에 숨을 두고, 묻거나 경고하는 문장은 조금 천천히 말한다.
   const voice = () => { const list = Core.voices(window.speechSynthesis?.getVoices() || []); return list.find(v => v.voiceURI === mine.voice) || list[0]; };
   const utter = text => (Core.spoken(text).match(/[^.!?]+(?:\.\d[^.!?]*)*[.!?]*/g) || [text]).map(t => t.trim()).filter(Boolean).map(t => Object.assign(new SpeechSynthesisUtterance(t), { lang: 'ko-KR', voice: voice() || null, rate: (/조심|살피|확인|주의|경고|사고/.test(t) ? .93 : 1) * mine.rate, volume: mine.volume, pitch: 1 }));
-  const line = window.speechSynthesis ? VoiceLine(speechSynthesis) : { say() {}, stop() {}, busy: () => false };
-  function speak(text, queue = false) {
-    if (!sound || !window.speechSynthesis) return;
-    line.say(utter(text), { cut: !queue, urgent: queue === 'first' }); // queue: 앞 안내를 끊지 않고 이어서, 'first'면 지금 문장 다음에 바로
+  const natural = NaturalVoice.Natural({ native: window.speechSynthesis || { speaking: false, cancel() {}, speak: u => setTimeout(() => u.onend?.(), 50) }, picked: () => /^ai:\d$/.test(mine.voice) ? +mine.voice.slice(3) : -1, onState: s => drawNatural(s) });
+  const line = VoiceLine(natural);
+  // 자연스러운 목소리는 '300미터 앞에서,'와 나머지를 따로 만들어 잇는다. 급한 말인데 만들어 둔 것이 없으면 통째로 기기 목소리로.
+  function voiced(text, urgent, patience) {
+    if (!natural.ready()) return utter(text);
+    const group = {}; // 한 안내 안에서 목소리가 섞이지 않게
+    const list = utter(text).flatMap(u => natural.pieces(u.text).map((t, i) => Object.assign(utter(t)[0], { join: i > 0, patience, group })));
+    if (urgent && !list.every(u => natural.has(u.text, u.rate))) return utter(text).map(u => Object.assign(u, { device: true }));
+    return list;
+  }
+  // 이 길에서 할 말을 미리 만들어 둔다. 안내 중에는 가까운 것부터.
+  function getReady() {
+    if (!natural.ready()) return;
+    const r = nav?.route, at = nav?.live ? nav.along : 0, near = nav?.live ? [] : null;
+    const turns = r ? r.steps.filter(s => s.at > at).slice(0, -1).map(s => [s.at, `300미터 앞에서, ${s.say}`]) : [], says = r ? Trip.script(at, nav.live) : [];
+    const order = near ? [...turns, ...says].sort((a, b) => a[0] - b[0]) : [...says, ...turns];
+    const far = [...Array(11)].map((_, i) => `${150 + i * 50}미터 앞에서, 가세요.`), warn = [...Array(13)].map((_, i) => `${100 + i * 50}미터 앞, 가세요.`);
+    const first = r ? ['현재 위치에서 안내를 시작합니다.'] : [...Object.values(mine.places), ...mine.recent.slice(0, 3)].map(p => `${p.name} 길을 찾습니다.`);
+    const often = ['경로를 벗어나 다시 찾습니다.', '경로를 다시 찾습니다.', '브리핑을 마쳤습니다. 준비되면 안내 시작을 누르세요.', ...(r ? [`${nav.to.name} 근처에 도착했습니다.`] : [])];
+    const texts = [...first, ...order.slice(0, 12).map(x => x[1]), ...far, ...order.slice(12).map(x => x[1]), ...warn, ...often];
+    natural.prepare(texts.flatMap(t => utter(t)).flatMap(u => natural.pieces(u.text)).filter(t => t !== '가세요.').map(t => [t, utter(t)[0].rate]));
+  }
+  setInterval(() => { if (nav?.route) getReady(); }, 30000);
+  function speak(text, queue = false, patience = 6000) {
+    if (!sound) return;
+    line.say(voiced(text, queue === 'first', patience), { cut: !queue, urgent: queue === 'first' }); // queue: 앞 안내를 끊지 않고 이어서, 'first'면 지금 문장 다음에 바로
   }
   const show = text => { clearTimeout(hush); $('reply').textContent = text; $('reply').hidden = !text; hush = setTimeout(() => { $('reply').hidden = true; }, 15000); };
   const tell = (text, queue) => { show(text); if (text) speak(text, queue); };
@@ -603,6 +653,7 @@
     Object.assign(mine, { route, along: 0, off: 0, spoken: -1 });
     drawRoute();
     Trip.load(mine);
+    for (const s of [300, 5000, 14000]) setTimeout(() => nav === mine && getReady(), s); // 주의할 곳 자료는 조금 늦게 온다
     if (mine.live) return navMove();
     $('guideLeft').textContent = `${mine.mode === 'car' ? '차로' : '걸어서'} ${meters(route.total)}, 약 ${mins(route.duration)}`;
     Trip.fit(route);
@@ -679,8 +730,8 @@
   // 말이 끝나면 풀리는 약속. 소리가 꺼져 있으면 읽을 시간만큼 기다린다.
   const speech = text => new Promise(done => {
     if ($('card').hidden) show(text); // 카드가 떠 있으면 같은 글을 두 번 보이지 않는다
-    if (!sound || !window.speechSynthesis) return setTimeout(done, Math.max(3500, text.length * 90));
-    line.say(utter(text), { cut: true, done: () => setTimeout(done, 700) }); // 다음 장면으로 넘어가기 전에도 한숨 쉰다
+    if (!sound) return setTimeout(done, Math.max(3500, text.length * 90));
+    line.say(voiced(text, false, 9000), { cut: true, done: () => setTimeout(done, 700) }); // 다음 장면으로 넘어가기 전에도 한숨 쉰다
   });
   const Trip = TripUI({ quiet: () => line.stop(), $, el, map, tell, speech, getJSON, overpass, meters, mins, onDraw: () => drawRoute(), onTour: along => onTour(along), cover: () => cover(), prefs: () => mine });
   const Place = Here.HereUI({ tell, getJSON, overpass, loadAddress, meters, state: () => ({ me, dir: me?.dir, live: nav?.live, route: nav?.live ? nav.route : null, along: nav?.along || 0 }) });
@@ -716,7 +767,7 @@
     p.done(result);
   }
   function askWhich(text, list, near, { start = false, base = null } = {}) {
-    closePicks(); going = false;
+    closePicks(); going = false; mapping(false);
     const live = !!nav?.live, few = list.slice(0, live ? 3 : 6);
     return new Promise(done => {
       picking = { list: few, done, marks: [], timer: 0 };
@@ -813,10 +864,11 @@
   }
   $('stop').onclick = pause;
   // 뒤로: 지금 열린 것 하나만 닫는다. 화면의 ‹ 단추와 휴대폰의 뒤로 가기가 같은 일을 한다.
-  const place = () => picking || going ? 'picks' : !$('shareBox').hidden ? 'share' : document.body.classList.contains('whole') ? 'whole' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
+  const place = () => document.body.classList.contains('mapping') ? 'map' : picking || going ? 'picks' : !$('shareBox').hidden ? 'share' : document.body.classList.contains('whole') ? 'whole' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
   function goBack() {
     const at = place();
-    if (at === 'picks') { if (picking) $('picksClose').click(); else { asking++; going = false; } } // 고른 뒤 다음 것을 찾는 중이면 그만둔다
+    if (at === 'map') mapping(false);
+    else if (at === 'picks') { if (picking) $('picksClose').click(); else { asking++; going = false; } } // 고른 뒤 다음 것을 찾는 중이면 그만둔다
     else if (at === 'whole') { document.body.classList.remove('whole'); if (nav?.route) Trip.fit(nav.route); }
     else if (at === 'share') closeShare();
     else if (at === 'card') $('cardClose').click();
@@ -829,7 +881,7 @@
   history.replaceState(null, '', location.href);
   const settle = () => {
     const at = place();
-    $('back').hidden = !at || at === 'live' || (at === 'picks' && !!nav?.live); // 안내 중 고르기에는 '취소'가 있다
+    $('back').hidden = !at || at === 'live' || (/^(picks|map)$/.test(at) && !!nav?.live); // 안내 중 고르기에는 '취소'가 있다
     // 첫 화면이 아닐 때만 기록을 하나 쌓아 둔다. 그래야 뒤로 가기가 앱을 닫지 않고 한 단계만 돌아간다.
     if (at && !history.state?.inside) history.pushState({ inside: true }, '');
     else if (!at && history.state?.inside) history.back();
@@ -909,6 +961,9 @@
   $('swap').onclick = () => startNav(nav.to, { mode: nav.mode === 'car' ? 'walk' : 'car', from: nav.from, live: false });
   $('goWalk').onclick = () => startNav(here(), { mode: 'walk', live: false });
   $('goCar').onclick = () => startNav(here(), { mode: 'car', live: false });
+  $('getVoice').onclick = () => natural.state === 'weak' ? natural.retry().then(getReady) : natural.download();
+  $('dropVoice').onclick = () => { natural.drop(); mine.voice = ''; keep(); drawVoices(); };
+  natural.look().then(getReady); // 지난 목적지를 부르는 말부터 준비한다
   drawMine(); drawVoices();
   for (const f of document.querySelectorAll('.spot')) {
     const name = f.dataset.name, input = f.querySelector('input');
@@ -930,8 +985,8 @@
   $('tripTo').value = mine.recent[0]?.name || ''; // 지난 목적지를 미리 넣어 둔다
   $('tripTo').onfocus = e => e.target.select();
   window.speechSynthesis?.addEventListener?.('voiceschanged', drawVoices); // 목소리 목록은 늦게 온다
-  const sample = () => { keep(); speak('300미터 앞에서 좌회전하세요. 바로 오른쪽 차로로 옮겨야 하니, 미리 준비할게요.'); };
-  $('voice').onchange = e => { mine.voice = e.target.value; sample(); };
+  const sample = () => { keep(); speak('300미터 앞에서 좌회전하세요. 바로 오른쪽 차로로 옮겨야 하니, 미리 준비할게요.', false, 9000); };
+  $('voice').onchange = e => { mine.voice = e.target.value; natural.wake(); sample(); getReady(); };
   $('rate').value = String(mine.rate);
   $('rate').onchange = e => { mine.rate = +e.target.value; sample(); };
   $('tryVoice').onclick = sample;
@@ -1049,6 +1104,7 @@ const pad = wide.matches ? { left: 436, bottom: 0, top: 0, right: 0 } : { bottom
     if (!Recognition) return tell('이 브라우저는 음성 인식을 지원하지 않습니다. 목적지를 글로 적어 주세요.');
     if (hearing) return hearing.stop();
     line.stop(); // 안내 음성을 알아듣지 않게
+    natural.release();
     const r = hearing = Object.assign(new Recognition(), { lang: 'ko-KR', interimResults: true });
     let text = '', error = '';
     r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(''); $('ask').value = text; };

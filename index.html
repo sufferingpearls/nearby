@@ -8,7 +8,7 @@
 <meta property="og:title" content="가는 길 미리 보기">
 <meta property="og:description" content="눌러서 경로와 주의할 곳을 출발 전에 살펴보세요.">
 <link rel="stylesheet" href="vendor/maplibre-gl.css?v=afb6efe2">
-<link rel="stylesheet" href="style.css?v=105eedc6">
+<link rel="stylesheet" href="style.css?v=91b61dc0">
 </head>
 <body data-tab="trip">
 <div id="map" aria-label="지도. 누른 지점 근처의 활동을 추천합니다"></div>
@@ -23,6 +23,7 @@
   <div class="row"><button id="shareSend" type="button">링크 보내기</button><button id="shareCopy" type="button">링크 복사</button><button id="shareClose" type="button">닫기</button></div>
   <input id="shareLink" readonly aria-label="공유 링크" hidden></section>
 <main>
+  <button id="unmap" type="button" hidden></button>
   <button id="more" type="button" aria-expanded="false" aria-controls="tabs near-pane trip-pane about"><small id="town" hidden></small><span id="moreText">메뉴</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
   <section id="guide" hidden>
     <div id="strip" class="strip" aria-hidden="true"></div>
@@ -86,7 +87,7 @@
       <details><summary>자료 상태 <small id="briefGaps"></small></summary><ul id="briefState"></ul><button id="briefRetry" type="button">자료 다시 받기</button></details>
     </section>
   </div>
-  <details id="about"><summary>설정과 이용 안내</summary><div class="row"><button id="dim" type="button" aria-pressed="true">3D</button><button id="sound" type="button" aria-pressed="true">소리 켬</button></div><div class="row"><span id="savedPhotos"></span><button id="dropPhotos" type="button" hidden>사진 지우기</button></div><div class="row"><label>화면 <select id="theme"><option value="">낮밤 자동</option><option value="light">항상 낮</option><option value="dark">항상 밤</option></select></label></div><div class="row"><label>목소리 <select id="voice"></select></label><label>빠르기 <select id="rate"><option value="0.9">천천히</option><option value="1">보통</option><option value="1.15">빠르게</option></select></label><button id="tryVoice" type="button">들어 보기</button></div>
+  <details id="about"><summary>설정과 이용 안내</summary><div class="row"><button id="dim" type="button" aria-pressed="true">3D</button><button id="sound" type="button" aria-pressed="true">소리 켬</button></div><div class="row"><span id="savedPhotos"></span><button id="dropPhotos" type="button" hidden>사진 지우기</button></div><div class="row"><label>화면 <select id="theme"><option value="">낮밤 자동</option><option value="light">항상 낮</option><option value="dark">항상 밤</option></select></label></div><div class="row"><label>목소리 <select id="voice"></select></label><label>빠르기 <select id="rate"><option value="0.9">천천히</option><option value="1">보통</option><option value="1.15">빠르게</option></select></label><button id="tryVoice" type="button">들어 보기</button></div><div class="row" id="naturalRow" hidden><button id="getVoice" type="button"></button><button id="dropVoice" type="button" hidden>받은 목소리 지우기</button><small id="voiceState" role="status"></small></div><p>자연스러운 목소리는 AI가 만든 소리입니다. Supertone의 <a href="https://huggingface.co/Supertone/supertonic-3" target="_blank" rel="noopener">Supertonic 3</a>(OpenRAIL-M)를 이 기기 안에서 실행하며, 안내 문장은 밖으로 보내지 않습니다.</p>
     <p>소리 크기는 ‘들어 보기’를 누르고 말이 나오는 동안 휴대폰 옆면의 음량 버튼으로 맞추세요. “소리 줄여 줘”라고 말해도 됩니다.</p><p>내 위치 또는 누른 지점의 좌표는 주변 정보를 찾기 위해 OpenStreetMap 서비스(Nominatim, Overpass)로 전송되고, 지도는 OpenFreeMap에서 받습니다.</p><p>경로를 찾으면 출발지와 목적지 좌표는 FOSSGIS 경로 서버로, 경로 주변 좌표는 Overpass, 위키미디어(사진), 위키백과(지나는 곳 질문), Open-Meteo(구간별 날씨)로 전송됩니다.</p><p>등록되지 않은 위험은 안내되지 않습니다. 운전 중에는 화면을 조작하지 마세요.</p><p>말하기를 누르면 음성은 브라우저 제공사(구글·애플 등)의 인식 서비스로 전송될 수 있습니다. 안내 경로는 실제 통행 여건과 다를 수 있으니 주변과 신호를 먼저 살피세요. 3D 높이는 등록된 자료 기준이라 실제와 다를 수 있습니다.</p><p>관심사, 최근 목적지, 경로를 벗어난 지점, 목소리 설정은 이 기기의 브라우저에만 저장하고 전송하지 않으며, ‘나에게 맞추기’에서 지울 수 있습니다. 영업 여부는 방문 전에 확인하세요.</p></details>
 </main>
 <script src="vendor/maplibre-gl.js?v=df5058e1"></script>
@@ -94,10 +95,12 @@
 <script src="trip-core.js?v=34eb6538"></script>
 <script src="route-map.js?v=9227d59d"></script>
 <script src="photos.js?v=82c943e5"></script>
-<script src="trip.js?v=dca0f3c0"></script>
+<script src="trip.js?v=907e719f"></script>
 <script src="picture.js?v=0ede99fa"></script>
-<script src="voice.js?v=6da7e94b"></script>
+<script src="voice-files.js?v=5da35177"></script>
+<script src="natural.js?v=73fd6070"></script>
+<script src="voice.js?v=745663c0"></script>
 <script src="here.js?v=eb61decb"></script>
-<script src="app.js?v=eeb4883d"></script>
+<script src="app.js?v=71a0221f"></script>
 </body>
 </html>

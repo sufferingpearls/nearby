@@ -17,7 +17,7 @@
         now = null;
         item.done?.();
         if (now || timer) return; // done이 새 말을 시작했다
-        const wait = !list.length ? 0 : list[0].urgent ? 250 : (list[0].of === item.of ? BREATH : TURN) * pace(item.u);
+        const wait = !list.length ? 0 : list[0].u.join ? 40 : list[0].urgent ? 250 : (list[0].of === item.of ? BREATH : TURN) * pace(item.u);
         timer = clock.set(next, wait);
       };
       item.u.onend = item.u.onerror = end;
@@ -38,6 +38,7 @@
     function say(utterances, { cut = false, urgent = false, done = null } = {}) {
       if (cut) stop();
       const of = {}, add = utterances.map((u, i) => ({ u, of, urgent: urgent && !i, done: i === utterances.length - 1 ? done : null }));
+      for (const u of utterances) u.urgent = urgent;
       if (!add.length) return done?.();
       if (urgent) { list.unshift(...add); if (timer) { clock.clear(timer); timer = clock.set(next, 150); } } else list.push(...add);
       if (!now && !timer) next();
