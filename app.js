@@ -698,11 +698,10 @@
   }
   $('go').onclick = goLive;
   async function geocode(text, past = []) { const [p] = (await lookup(text, past)).list; return p ? { ...p, name: text } : null; }
-  async function lookup(text, past = []) {
-    const from = me || null;
+  async function lookup(text, past = [], from = me) {
     let list = Core.picks(await search(text), text, from, past), near = false;
     const wide = !list.length && Core.looser(text);
-    if (wide) { await new Promise(r => setTimeout(r, 1100)); list = Core.picks(await search(wide), wide, from).sort((a, b) => (a.d ?? 0) - (b.d ?? 0)); near = true; } // 주소 서버는 1초에 한 번만
+    if (wide) { list = Core.picks(await search(wide), wide, from).sort((a, b) => (a.d ?? 0) - (b.d ?? 0)); near = true; }
     return { list, near };
   }
   // ── 같은 이름이 여러 곳일 때 고르기. 고르면 그곳, 그만두면 null ──
@@ -714,23 +713,23 @@
     $('picks').hidden = true; document.body.classList.remove('picking');
     p.done(result);
   }
-  function askWhich(text, list, near) {
-    closePicks();
+  function askWhich(text, list, near, { start = false, base = null } = {}) {
+    closePicks(); going = false;
     const live = !!nav?.live, few = list.slice(0, live ? 3 : 6);
     return new Promise(done => {
       picking = { list: few, done, marks: [], timer: 0 };
       const far = p => p.d == null ? '' : TripCore.len(p.d), area = p => p.area || '지난번에 간 곳';
-      $('picksTitle').textContent = near ? '이 중에 있나요?' : `어느 ${text.split(' · ')[0]}${/[가-힣]$/.test(text) ? ((text.charCodeAt(text.length - 1) - 0xac00) % 28 && (text.charCodeAt(text.length - 1) - 0xac00) % 28 !== 8 ? '으로' : '로') : '(으)로'} 갈까요?`;
-      $('picksNote').textContent = near ? `‘${text}’은(는) 지도에 없어 비슷한 곳을 찾았습니다.` : ''; $('picksNote').hidden = !near;
+      $('picksTitle').textContent = near ? (start ? '출발지가 이 중에 있나요?' : '이 중에 있나요?') : start ? `어느 ${text.split(' · ')[0]}에서 출발할까요?` : `어느 ${text.split(' · ')[0]}${/[가-힣]$/.test(text) ? ((text.charCodeAt(text.length - 1) - 0xac00) % 28 && (text.charCodeAt(text.length - 1) - 0xac00) % 28 !== 8 ? '으로' : '로') : '(으)로'} 갈까요?`;
+      $('picksNote').textContent = [near && `‘${text}’은(는) 지도에 없어 비슷한 곳을 찾았습니다.`, base && `거리는 출발지(${base.name})에서 잰 것입니다.`].filter(Boolean).join(' '); $('picksNote').hidden = !near && !base;
       $('picksList').replaceChildren(...few.map((p, i) => el('li', {}, el('button', { type: 'button', onclick: () => pickPlace(i) }, el('b', { textContent: i + 1 }), el('span', { textContent: area(p) }), el('small', { textContent: [p.past && p.area && '지난번에 간 곳', far(p), p.name.split(' · ')[0] !== text && p.name, p.road, p.kind].filter(Boolean).join(' · ') })))));
       sheet(false); document.body.classList.add('picking'); $('picks').hidden = false; $('picksList').scrollTop = 0;
       if (!live && map) {
         picking.marks = few.map((p, i) => pin(p, el('button', { type: 'button', className: 'pick', textContent: i + 1, ariaLabel: `${i + 1}번, ${area(p)}`, onclick: e => { e.stopPropagation(); pickPlace(i); } })));
-        const box = [...few, ...(me ? [me] : [])].reduce((b, p) => b.extend([p.lon, p.lat]), new maplibregl.LngLatBounds());
+        const box = [...few, ...(base || me ? [base || me] : [])].reduce((b, p) => b.extend([p.lon, p.lat]), new maplibregl.LngLatBounds());
         cover(); map.fitBounds(box, { padding: { top: 72, bottom: 72, left: 40, right: 40 }, maxZoom: 15, pitch: 0, bearing: 0, duration: 700 });
       }
       show(''); // 목록이 화면에 있으므로 말만 한다
-      speak(`${near ? '비슷한 곳이' : '같은 이름이'} ${few.length}곳 있습니다. ${few.slice(0, 3).map((p, i) => `${i + 1}번, ${p.area ? p.area.split(' ').slice(-2).join(' ') : '지난번에 간 곳'}${p.d == null ? '' : ', ' + meters(p.d)}.`).join(' ')} 번호를 말하거나 눌러 주세요.`, live);
+      speak(`${start ? '출발지를 골라 주세요. ' : base ? '목적지를 골라 주세요. ' : ''}${near ? '비슷한 곳이' : '같은 이름이'} ${few.length}곳 있습니다. ${few.slice(0, 3).map((p, i) => `${i + 1}번, ${p.area ? p.area.split(' ').slice(-2).join(' ') : '지난번에 간 곳'}${p.d == null ? '' : ', ' + meters(p.d)}.`).join(' ')} 번호를 말하거나 눌러 주세요.`, live);
       if (live) picking.timer = setTimeout(() => closePicks(), 40000); // 운전 중에 고르지 않으면 지금 안내를 그대로 둔다
     });
   }
@@ -741,7 +740,11 @@
     closePicks(p);
   }
   $('picksClose').onclick = () => { window.speechSynthesis?.cancel(); closePicks(); };
-  function search(text) {
+  let searched = 0;
+  async function search(text) {
+    const wait = searched + 1100 - Date.now(); // 주소 서버는 1초에 한 번만
+    searched = Math.max(Date.now(), searched + 1100);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
     const b = map?.getBounds(), q = new URLSearchParams({ format: 'jsonv2', q: text, countrycodes: 'kr', limit: 20, 'accept-language': 'ko', ...(b && { viewbox: [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join() }) });
     return getJSON('https://nominatim.openstreetmap.org/search?' + q, {}, 10000, new AbortController().signal);
   }
@@ -749,36 +752,43 @@
   async function plan(fromText, toText, mode, brief = false) {
     closePicks();
     const turn = ++asking;
-    const live = (mine.skip || !!nav?.live) && !fromText && !brief, past = mine.recent.filter(r => r.name.split(' · ')[0] === toText), at = me || map?.getCenter() && { lat: map.getCenter().lat, lon: map.getCenter().lng };
-    const known = mine.places[toText] || mine.recent.find(r => r.name === toText && toText.includes(' · ')); // 이미 고른 곳은 다시 찾지 않는다
+    const live = (mine.skip || !!nav?.live) && !fromText && !brief, known = saved(toText);
     $('tripFrom').value = fromText; $('tripTo').value = toText;
     const note = t => { $('tripFound').textContent = t; $('tripFound').hidden = !t; };
     setTab('trip');
     if (known && !fromText) { note(''); await startNav(known, { mode, live }); return !!nav?.route; }
     note('장소를 찾는 중…');
+    const lost = text => { note(''); tell(`‘${text}’ 위치를 찾지 못했습니다. 지역 이름이나 주소를 함께 넣어 보세요.`); return false; };
     try {
-      const from = fromText ? await geocode(fromText) : null;
-      if (fromText && !known) await new Promise(r => setTimeout(r, 1100)); // 주소 서버는 1초에 한 번만
-      let to = known, several = false;
-      if (!to) {
-        // 인터넷 검색이 안 되면 지난 목적지와 지금 지도에 보이는 같은 이름의 가게만으로 고른다.
-        const shown = [...past, ...[...data, ...tilePlaces()].filter(p => p.name === toText).sort((a, b) => Core.distance(at, a) - Core.distance(at, b)).slice(0, 3)];
-        const { list, near } = await lookup(toText, past).catch(e => { if (!shown.length) throw e; return { list: Core.picks([], toText, me, shown).map((p, i) => ({ ...p, past: i < past.length, area: p.area || (i < past.length ? '' : '지금 지도에 보이는 곳') })), near: false }; });
-        if (turn !== asking) return false;
-        several = list.length > 1 || near && list.length === 1;
-        to = several ? (note(''), await askWhich(toText, list, near)) : list[0];
-        if (several && !to) return false;
-        if (turn !== asking) return false;
-        if (to) { const base = near || several && to.name !== toText ? to.name.split(' · ')[0] : toText; to = { ...to, name: to.past ? to.name : several && to.dong ? `${base} · ${to.dong}` : base }; }
-      }
-      if (turn !== asking) return false;
-      const lost = fromText && !from ? fromText : !to && toText;
-      if (lost) { note(''); tell(`‘${lost}’ 위치를 찾지 못했습니다. 지역 이름이나 주소를 함께 넣어 보세요.`); return false; }
+      // 출발지를 먼저 정한다. 목적지 후보의 거리는 그 출발지에서 잰다.
+      const from = fromText ? await settleOn(fromText, turn, { start: true }) : null;
+      if (turn !== asking || from === false) return note(''), false;
+      if (fromText && !from) return lost(fromText);
+      const to = await settleOn(toText, turn, { base: from });
+      if (turn !== asking || to === false) return note(''), false;
+      if (!to) return lost(toText);
       const brief = p => !p.full ? '저장된 위치' : p.full.split(', ').slice(1).filter(x => !/^\d{5}$|^대한민국$/.test(x)).reverse().slice(0, 4).join(' ');
-      note(`출발 ${from ? `${fromText} (${brief(from)})` : '내 위치'}, 도착 ${to.name} (${brief(to)})`);
+      note(`출발 ${from ? `${from.name} (${brief(from)})` : '내 위치'}, 도착 ${to.name} (${brief(to)})`);
       await startNav(to, { mode, from, live });
       return !!nav?.route;
-    } catch { note(''); tell('장소 검색 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.'); return false; }
+    } catch { if (turn !== asking) return false; note(''); tell('장소 검색 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.'); return false; }
+    finally { if (turn === asking && going) { going = false; settle(); } }
+  }
+  const saved = text => mine.places[text] || mine.recent.find(r => r.name === text && text.includes(' · ')); // 집·회사와 이미 고른 곳은 다시 찾지 않는다
+  // 이름을 한 곳으로 정한다. 여러 곳이면 묻는다. 못 찾으면 null, 고르기를 그만두면 false.
+  async function settleOn(text, turn, { start = false, base = null } = {}) {
+    const known = saved(text);
+    if (known) return known;
+    const past = mine.recent.filter(r => r.name.split(' · ')[0] === text), c = map?.getCenter(), at = base || me || (c && { lat: c.lat, lon: c.lng });
+    // 인터넷 검색이 안 되면 지난 목적지와 지금 지도에 보이는 같은 이름의 가게만으로 고른다.
+    const shown = [...past, ...(at ? [...data, ...tilePlaces()].filter(p => p.name === text).sort((a, b) => Core.distance(at, a) - Core.distance(at, b)).slice(0, 3) : [])];
+    const { list, near } = await lookup(text, past, base || me).catch(e => { if (!shown.length) throw e; return { list: Core.picks([], text, base || me, shown).map((p, i) => ({ ...p, past: i < past.length, area: p.area || (i < past.length ? '' : '지금 지도에 보이는 곳') })), near: false }; });
+    if (turn !== asking) return false;
+    const several = list.length > 1 || near && list.length === 1;
+    const p = several ? await askWhich(text, list, near, { start, base }) : list[0];
+    if (!p) return several ? false : null;
+    const name = near || several && p.name !== text ? p.name.split(' · ')[0] : text;
+    return { ...p, name: p.past ? p.name : several && p.dong ? `${name} · ${p.dong}` : name };
   }
   $('tripForm').onsubmit = e => { e.preventDefault(); plan($('tripFrom').value.trim(), $('tripTo').value.trim(), new FormData(e.target).get('mode')); };
   $('again').onclick = () => reset();
@@ -804,7 +814,7 @@
   const place = () => picking || going ? 'picks' : !$('shareBox').hidden ? 'share' : document.body.classList.contains('whole') ? 'whole' : !$('card').hidden ? 'card' : opened() ? 'sheet' : nav?.live ? 'live' : nav ? 'plan' : document.body.dataset.tab === 'near' ? 'near' : '';
   function goBack() {
     const at = place();
-    if (at === 'picks') $('picksClose').click();
+    if (at === 'picks') { if (picking) $('picksClose').click(); else { asking++; going = false; } } // 고른 뒤 다음 것을 찾는 중이면 그만둔다
     else if (at === 'whole') { document.body.classList.remove('whole'); if (nav?.route) Trip.fit(nav.route); }
     else if (at === 'share') closeShare();
     else if (at === 'card') $('cardClose').click();
